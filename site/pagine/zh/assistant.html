@@ -1,0 +1,30 @@
+<!--{"titolo":"助手：{{nome}}","descrizione":"{{#assistente=in-arrivo}}我们正在开发一个 AI 助手，用编辑器自身的工具修改你的图稿。本页说明它打算做什么、会发送哪些内容。{{/}}{{#assistente=disponibile}}用编辑器自身的工具修改图稿的 AI 助手。本页说明它能做什么、会发送哪些内容。{{/}}"}-->
+<h1>懂得使用工具的<wbr>助手</h1>
+<p class="guida">{{#assistente=in-arrivo}}说出你想改什么，助手将用编辑器自身的工具和扩展来完成。{{/}}{{#assistente=disponibile}}说出你想改什么，助手就会用编辑器自身的工具和扩展来完成。{{/}}</p>
+{{#assistente=in-arrivo}}<p class="avviso">助手尚未开放。本页介绍的是我们正在开发的内容，发布前可能会有变化。</p>{{/}}
+<h2>可以提出哪些要求</h2>
+<div class="largo" tabindex="0" role="region" aria-label="请求示例">
+<table class="domande">
+  <thead><tr><th scope="col">要求</th><th scope="col">会用到的工具</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">把这张海报里的红色都换成我们的品牌蓝。</th><td>Replace Color（替换颜色）扩展</td></tr>
+    <tr><th scope="row">把这个标签排满一张 A4 纸，能放多少放多少。</th><td>N-up layout（拼版）扩展</td></tr>
+    <tr><th scope="row">在右下角放一个指向我们网址的二维码。</th><td>QR Code（二维码）扩展，再移动和缩放</td></tr>
+    <tr><th scope="row">要送去印刷，请加上裁切标记。</th><td>Printing Marks（印刷标记）扩展</td></tr>
+    <tr><th scope="row">把这三个形状合并，并与标题对齐。</th><td>路径并集、对齐与分布</td></tr>
+  </tbody>
+</table>
+</div>
+<h2>{{#assistente=in-arrivo}}将如何工作{{/}}{{#assistente=disponibile}}如何工作{{/}}</h2>
+<ol>
+  <li>你在图稿旁边的面板中写下要求。</li>
+  <li>你的要求、文档摘要和完成任务所需的信息会发送到助手的服务，由 AI 模型决定操作步骤。</li>
+  <li>浏览器中的编辑器在你的图稿上执行这些步骤。</li>
+</ol>
+<p>得到的结果由普通的路径、形状和文字组成，可以像文档中的其他内容一样手动修改。</p>
+<h2>请检查结果</h2>
+<p>AI 模型会出错。助手可能误解你的要求，或选错对象。把文件交给客户或印刷厂之前，请先核对一遍。</p>
+<h2>会发送哪些内容</h2>
+<p>只用编辑器时，图稿不会上传。使用助手时，会发送你的要求、文档摘要、模型查看的对象的信息，以及模型需要查看画面时的图稿图像。不使用助手，就不会发送任何内容。详情请看<a href="/zh/privacy/">隐私说明</a>。</p>
+<h2>费用</h2>
+<p>助手是收费的可选服务；不使用助手，编辑器始终免费。<a href="/zh/pricing/">查看价格</a></p>

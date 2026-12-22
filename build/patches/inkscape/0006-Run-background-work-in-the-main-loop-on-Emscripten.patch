@@ -1,0 +1,153 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 02:31:00 +0100
+Subject: [PATCH] Run background work in the main loop on Emscripten
+
+There are no threads: std::async and std::jthread throw. The filter pool does the
+work in the caller, fire_and_forget() and BackgroundTask run from an idle callback,
+and Synchronizer::runInMain() calls the function directly instead of waiting for itself.
+---
+ src/async/async.cpp                   | 16 ++++++++++++++++
+ src/async/async.h                     | 16 ++++++++++++++++
+ src/async/background-task.h           |  7 +++++++
+ src/display/threading.cpp             |  9 +++++++++
+ src/ui/widget/canvas/synchronizer.cpp |  5 +++++
+ 5 files changed, 53 insertions(+)
+
+diff --git a/src/async/async.cpp b/src/async/async.cpp
+index bb28ec2..1968e02 100644
+--- a/src/async/async.cpp
++++ b/src/async/async.cpp
+@@ -5,6 +5,9 @@
+ #include <chrono>
+ #include "async.h"
+ #include "util/statics.h"
++#ifdef __EMSCRIPTEN__
++#include <glibmm/main.h>
++#endif
+ 
+ namespace Inkscape::Async::detail {
+ namespace {
+@@ -54,4 +57,17 @@ private:
+ 
+ void extend(std::future<void> &&future) { AsyncBin::get().add(std::move(future)); }
+ 
++#ifdef __EMSCRIPTEN__
++void run_when_idle(std::function<void()> f)
++{
++    Glib::signal_idle().connect_once([f = std::move(f)] {
++        try {
++            f();
++        } catch (...) {
++            // Same as for an exception stored in a future that nobody reads.
++        }
++    });
++}
++#endif
++
+ } // namespace Inkscape::Async::detail
+diff --git a/src/async/async.h b/src/async/async.h
+index 5134a87..fd71b6c 100644
+--- a/src/async/async.h
++++ b/src/async/async.h
+@@ -13,21 +13,37 @@
+ 
+ #include <future>
+ #include <utility>
++#ifdef __EMSCRIPTEN__
++#include <functional>
++#include <memory>
++#endif
+ 
+ namespace Inkscape::Async {
+ namespace detail {
+ 
+ void extend(std::future<void> &&future);
+ 
++#ifdef __EMSCRIPTEN__
++void run_when_idle(std::function<void()> f);
++#endif
++
+ } // namespace detail
+ 
+ /**
+  * Launch an async which will delay program exit until its termination.
++ *
++ * Without threads (Emscripten) the function runs later in the main loop, in one go. It never runs
++ * before this call returns, so callers can finish setting up just as with a real thread.
+  */
+ template <typename F>
+ inline void fire_and_forget(F &&f)
+ {
++#ifdef __EMSCRIPTEN__
++    // std::function requires a copyable target.
++    detail::run_when_idle([f = std::make_shared<std::decay_t<F>>(std::forward<F>(f))] { (*f)(); });
++#else
+     detail::extend(std::async(std::launch::async, std::forward<F>(f)));
++#endif
+ }
+ 
+ } // namespace Inkscape::Async
+diff --git a/src/async/background-task.h b/src/async/background-task.h
+index 9107b68..9cacea0 100644
+--- a/src/async/background-task.h
++++ b/src/async/background-task.h
+@@ -182,9 +182,16 @@ private:
+             [this](Status s, std::optional<R> result){ notify(s, result); });
+ 
+         // move task state into lambda capture and run it
++#ifdef __EMSCRIPTEN__
++        // No threads: runs later in the main loop. Closing the channel first makes it a no-op.
++        Async::fire_and_forget([task = std::move(task)] () mutable {
++            task.run_async();
++        });
++#else
+         _future = std::async(std::launch::async, [this, task = std::move(task)] () mutable {
+             task.run_async();
+         });
++#endif
+     }
+ 
+     // Emit notification(s) on a GUI thread
+diff --git a/src/display/threading.cpp b/src/display/threading.cpp
+index a31520b..7cbf4cd 100644
+--- a/src/display/threading.cpp
++++ b/src/display/threading.cpp
+@@ -29,12 +29,21 @@ struct DispatchPoolHolder : Util::EnableSingleton<DispatchPoolHolder>
+ 
+ std::mutex g_dispatch_lock;
+ 
++#ifdef __EMSCRIPTEN__
++// No threads: a pool of size 1 does the work in the calling thread.
++constexpr int max_dispatch_threads = 1;
++std::atomic<int> g_num_dispatch_threads = max_dispatch_threads;
++#else
+ std::atomic<int> g_num_dispatch_threads = 4;
++#endif
+ 
+ } // namespace
+ 
+ void set_num_dispatch_threads(int num_dispatch_threads)
+ {
++#ifdef __EMSCRIPTEN__
++    num_dispatch_threads = max_dispatch_threads;
++#endif
+     g_num_dispatch_threads.store(num_dispatch_threads, std::memory_order_relaxed);
+ }
+ 
+diff --git a/src/ui/widget/canvas/synchronizer.cpp b/src/ui/widget/canvas/synchronizer.cpp
+index 026ce94..b57d2b2 100644
+--- a/src/ui/widget/canvas/synchronizer.cpp
++++ b/src/ui/widget/canvas/synchronizer.cpp
+@@ -20,6 +20,11 @@ void Synchronizer::signalExit() const
+ 
+ void Synchronizer::runInMain(std::function<void()> const &f) const
+ {
++#ifdef __EMSCRIPTEN__
++    // Tiles are rendered in the main thread; waiting for it would never end.
++    f();
++    return;
++#endif
+     auto lock = std::unique_lock(mutables);
+     awaken();
+     auto s = Slot{ &f };

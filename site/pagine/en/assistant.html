@@ -1,0 +1,30 @@
+<!--{"titolo":"The assistant: {{nome}}","descrizione":"{{#assistente=in-arrivo}}We are building an AI assistant that edits your drawing with the editor’s own tools. What it is meant to do, and what it will send.{{/}}{{#assistente=disponibile}}An AI assistant that edits your drawing with the editor’s own tools. What it does, and what it sends.{{/}}"}-->
+<h1>An assistant that knows the tools</h1>
+<p class="guida">{{#assistente=in-arrivo}}Say what you want changed, and the assistant will do it with the editor’s own tools and extensions.{{/}}{{#assistente=disponibile}}Say what you want changed, and the assistant does it with the editor’s own tools and extensions.{{/}}</p>
+{{#assistente=in-arrivo}}<p class="avviso">The assistant isn’t available yet. This page describes what we are building, and it may change before release.</p>{{/}}
+<h2>What you could ask</h2>
+<div class="largo" tabindex="0" role="region" aria-label="Example requests">
+<table class="domande">
+  <thead><tr><th scope="col">Request</th><th scope="col">Tool it would use</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Replace every red in this poster with our blue.</th><td>Replace Color extension</td></tr>
+    <tr><th scope="row">Fit as many of these labels as you can on an A4 sheet.</th><td>N-up layout extension</td></tr>
+    <tr><th scope="row">Put a QR code for our address in the bottom corner.</th><td>QR Code extension, then move and scale</td></tr>
+    <tr><th scope="row">Add crop marks, this goes to the printer.</th><td>Printing Marks extension</td></tr>
+    <tr><th scope="row">Merge these three shapes and line them up with the title.</th><td>Path union, align and distribute</td></tr>
+  </tbody>
+</table>
+</div>
+<h2>{{#assistente=in-arrivo}}How it will work{{/}}{{#assistente=disponibile}}How it works{{/}}</h2>
+<ol>
+  <li>You write a request in a panel beside your drawing.</li>
+  <li>The request, a summary of the document and the details the task needs go to the assistant’s service, where an AI model chooses the steps.</li>
+  <li>The editor in your browser carries out those steps on your drawing.</li>
+</ol>
+<p>The result is made of ordinary paths, shapes and text. You can change it by hand like anything else in the document.</p>
+<h2>Check its work</h2>
+<p>AI models make mistakes. The assistant can misread a request or pick the wrong object, so look at the result before you send it to a client or a printer.</p>
+<h2>What it sends</h2>
+<p>The editor alone never uploads your drawing. The assistant sends your request, a summary of the document, details of the objects it looks up and, when the model needs to see the drawing, a picture of it. If you don’t use the assistant, nothing is sent. The <a href="/privacy/">privacy page</a> has the details.</p>
+<h2>What it costs</h2>
+<p>The assistant is a paid extra; the editor stays free without it. <a href="/pricing/">See pricing</a></p>

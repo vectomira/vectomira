@@ -1,0 +1,270 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 03:26:37 +0100
+Subject: [PATCH 14/15] broadway: place and raise windows inside a web page
+
+Nobody manages the windows there: they all opened in the top left corner,
+under the other dialogs of the same parent, and could be dragged out of
+reach. Center a new window on its parent, inside the page and at most as
+large as the page, raise it and give it the keyboard. Keep the title bar
+in the page while the window is dragged and when the page gets smaller.
+
+Until the user moves it, a window stays centered when either changes size.
+---
+ gdk/broadway/broadway.js           |   2 +
+ gdk/broadway/broadwayd.c           |   3 +
+ gdk/broadway/gdkdisplay-broadway.c |   4 +
+ gdk/broadway/gdksurface-broadway.c | 124 +++++++++++++++++++++++++++++
+ gdk/broadway/gdksurface-broadway.h |   5 ++
+ 5 files changed, 138 insertions(+)
+
+diff --git a/gdk/broadway/broadway.js b/gdk/broadway/broadway.js
+index 558e236..efdb87b 100644
+--- a/gdk/broadway/broadway.js
++++ b/gdk/broadway/broadway.js
+@@ -1143,6 +1143,8 @@ function handleCommands(cmd, display_commands, new_textures, modified_trees)
+             surface = surfaces[id];
+             if (!surface.visible) {
+                 surface.visible = true;
++                // On top, so that a menu isn't hidden by a dialog of the same window
++                moveToHelper(surface);
+                 display_commands.push([DISPLAY_OP_SHOW_SURFACE, surface.div, surface.x, surface.y]);
+                 need_restack = true;
+             }
+diff --git a/gdk/broadway/broadwayd.c b/gdk/broadway/broadwayd.c
+index e73e640..4d97504 100644
+--- a/gdk/broadway/broadwayd.c
++++ b/gdk/broadway/broadwayd.c
+@@ -406,6 +406,9 @@ client_handle_request (BroadwayClient *client,
+                   BROADWAY_REPLY_UNGRAB_POINTER);
+       break;
+     case BROADWAY_REQUEST_FOCUS_SURFACE:
++#ifdef GTK_BROADWAY_IN_PAGE
++      broadway_server_surface_raise (server, request->focus_surface.id);
++#endif
+       broadway_server_focus_surface (server, request->focus_surface.id);
+       break;
+     case BROADWAY_REQUEST_SET_SHOW_KEYBOARD:
+diff --git a/gdk/broadway/gdkdisplay-broadway.c b/gdk/broadway/gdkdisplay-broadway.c
+index 288b21d..e7a11f3 100644
+--- a/gdk/broadway/gdkdisplay-broadway.c
++++ b/gdk/broadway/gdkdisplay-broadway.c
+@@ -114,6 +114,10 @@ _gdk_broadway_display_size_changed (GdkDisplay                      *display,
+         gdk_broadway_surface_move_resize (GDK_SURFACE (toplevel),
+                                           0, 0,
+                                           msg->width, msg->height);
++#ifdef GTK_BROADWAY_IN_PAGE
++      else if (GDK_IS_TOPLEVEL (toplevel))
++        _gdk_broadway_toplevel_page_resized (GDK_SURFACE (toplevel));
++#endif
+     }
+ }
+ 
+diff --git a/gdk/broadway/gdksurface-broadway.c b/gdk/broadway/gdksurface-broadway.c
+index 47a2241..c9f88ed 100644
+--- a/gdk/broadway/gdksurface-broadway.c
++++ b/gdk/broadway/gdksurface-broadway.c
+@@ -67,6 +67,95 @@ gdk_broadway_surface_move_resize_internal (GdkSurface *surface,
+                                            int         width,
+                                            int         height);
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++
++/* Inside a page nobody manages the windows: without this every window opens
++ * in the top left corner of the page, and can be dragged out of reach. */
++
++/* What stays visible of a window that is dragged out of the page */
++#define REACHABLE_WIDTH 80
++#define REACHABLE_HEIGHT 32
++
++static void
++get_page_geometry (GdkSurface   *surface,
++                   GdkRectangle *geometry)
++{
++  GdkDisplay *display = gdk_surface_get_display (surface);
++
++  gdk_monitor_get_geometry (GDK_BROADWAY_DISPLAY (display)->monitor, geometry);
++}
++
++/* Centers the window on its parent, or else in the page. The whole window
++ * stays in the page; if it doesn't fit, its title bar does. */
++static void
++place_toplevel (GdkSurface *surface)
++{
++  GdkBroadwaySurface *impl = GDK_BROADWAY_SURFACE (surface);
++  GdkBroadwayDisplay *display = GDK_BROADWAY_DISPLAY (gdk_surface_get_display (surface));
++  GdkRectangle page, area;
++  GdkSurface *parent;
++  int x, y;
++
++  get_page_geometry (surface, &page);
++  area = page;
++
++  parent = g_hash_table_lookup (display->id_ht, GINT_TO_POINTER (impl->transient_for));
++  if (parent && parent != surface && GDK_SURFACE_IS_MAPPED (parent))
++    {
++      area.x = GDK_BROADWAY_SURFACE (parent)->root_x;
++      area.y = GDK_BROADWAY_SURFACE (parent)->root_y;
++      area.width = parent->width;
++      area.height = parent->height;
++    }
++
++  x = area.x + (area.width - surface->width) / 2;
++  y = area.y + (area.height - surface->height) / 2;
++  x = CLAMP (x, 0, MAX (0, page.width - surface->width));
++  y = CLAMP (y, 0, MAX (0, page.height - surface->height));
++
++  if (x != surface->x || y != surface->y)
++    gdk_broadway_surface_move_resize_internal (surface, TRUE, x, y, -1, -1);
++}
++
++static void
++keep_reachable (GdkSurface *surface,
++                int        *x,
++                int        *y)
++{
++  GdkBroadwaySurface *impl = GDK_BROADWAY_SURFACE (surface);
++  GdkRectangle page;
++
++  get_page_geometry (surface, &page);
++
++  *x = MAX (MIN (*x, page.width - impl->shadow_left - REACHABLE_WIDTH),
++            impl->shadow_right + REACHABLE_WIDTH - surface->width);
++  *y = MAX (MIN (*y, page.height - impl->shadow_top - REACHABLE_HEIGHT),
++            - impl->shadow_top);
++}
++
++/* The page has a new size */
++void
++_gdk_broadway_toplevel_page_resized (GdkSurface *surface)
++{
++  GdkBroadwaySurface *impl = GDK_BROADWAY_SURFACE (surface);
++  int x = surface->x, y = surface->y;
++
++  if (impl->maximized || !GDK_SURFACE_IS_MAPPED (surface))
++    return;
++
++  if (!impl->moved)
++    {
++      place_toplevel (surface);
++      return;
++    }
++
++  keep_reachable (surface, &x, &y);
++  if (x != surface->x || y != surface->y)
++    gdk_broadway_surface_move_resize_internal (surface, TRUE, x, y, -1, -1);
++}
++
++#endif /* GTK_BROADWAY_IN_PAGE */
++
+ static void
+ compute_toplevel_size (GdkSurface *surface,
+                        gboolean    resizible,
+@@ -131,6 +220,15 @@ compute_toplevel_size (GdkSurface *surface,
+ 				  size.width, size.height,
+ 				  &size.width, &size.height);
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++      /* No larger than the page, if the window can do with less */
++      if (impl->resizible)
++        {
++          size.width = MIN (size.width, MAX (size.min_width, bounds_width));
++          size.height = MIN (size.height, MAX (size.min_height, bounds_height));
++        }
++#endif
++
+       if (impl->last_computed_width != size.width ||
+            impl->last_computed_height != size.height)
+         {
+@@ -140,6 +238,10 @@ compute_toplevel_size (GdkSurface *surface,
+           impl->last_computed_height = size.height;
+ 
+ 	  gdk_broadway_surface_toplevel_resize (surface, *width, *height);
++#ifdef GTK_BROADWAY_IN_PAGE
++          if (GDK_SURFACE_IS_MAPPED (surface) && !impl->moved)
++            place_toplevel (surface);
++#endif
+         }
+     }
+ 
+@@ -1044,6 +1146,9 @@ update_pos (MoveResizeData *mv_resize,
+       x = mv_resize->moveresize_orig_x + dx;
+       y = mv_resize->moveresize_orig_y + dy;
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++      keep_reachable (mv_resize->moveresize_surface, &x, &y);
++#endif
+       gdk_broadway_surface_move (mv_resize->moveresize_surface, x, y);
+     }
+ }
+@@ -1264,6 +1369,7 @@ gdk_broadway_toplevel_begin_resize (GdkToplevel    *toplevel,
+   mv_resize->moveresize_x = x + surface->x;
+   mv_resize->moveresize_y = y + surface->y;
+   mv_resize->moveresize_surface = g_object_ref (surface);
++  impl->moved = TRUE;
+ 
+   mv_resize->moveresize_orig_width = gdk_surface_get_width (surface);
+   mv_resize->moveresize_orig_height = gdk_surface_get_height (surface);
+@@ -1304,6 +1410,7 @@ gdk_broadway_toplevel_begin_move (GdkToplevel *toplevel,
+   mv_resize->moveresize_x = x + surface->x;
+   mv_resize->moveresize_y = y + surface->y;
+   mv_resize->moveresize_surface = g_object_ref (surface);
++  impl->moved = TRUE;
+ 
+   mv_resize->moveresize_orig_width = gdk_surface_get_width (surface);
+   mv_resize->moveresize_orig_height = gdk_surface_get_height (surface);
+@@ -1712,6 +1819,9 @@ gdk_broadway_toplevel_present (GdkToplevel       *toplevel,
+   GdkSurface *surface = GDK_SURFACE (toplevel);
+   int width, height;
+   gboolean maximize;
++#ifdef GTK_BROADWAY_IN_PAGE
++  gboolean was_mapped = GDK_SURFACE_IS_MAPPED (surface);
++#endif
+ 
+   gdk_broadway_surface_unminimize (surface);
+ 
+@@ -1725,8 +1835,22 @@ gdk_broadway_toplevel_present (GdkToplevel       *toplevel,
+         gdk_broadway_surface_unmaximize (surface);
+     }
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++  if (!was_mapped && !GDK_BROADWAY_SURFACE (surface)->maximized)
++    {
++      GDK_BROADWAY_SURFACE (surface)->moved = FALSE;
++      place_toplevel (surface);
++    }
++#endif
++
+   gdk_surface_request_layout (surface);
+   show_surface (surface);
++
++#ifdef GTK_BROADWAY_IN_PAGE
++  /* A new window is in front of the others and gets the keyboard */
++  if (!was_mapped)
++    gdk_broadway_surface_focus (surface, GDK_CURRENT_TIME);
++#endif
+ }
+ 
+ static gboolean
+diff --git a/gdk/broadway/gdksurface-broadway.h b/gdk/broadway/gdksurface-broadway.h
+index ce05959..90079f1 100644
+--- a/gdk/broadway/gdksurface-broadway.h
++++ b/gdk/broadway/gdksurface-broadway.h
+@@ -50,6 +50,7 @@ struct _GdkBroadwaySurface
+ 
+   gboolean visible;
+   gboolean maximized;
++  gboolean moved; /* by the user: don't place it automatically any more */
+   int transient_for;
+ 
+   int pre_maximize_x;
+@@ -93,5 +94,9 @@ struct _GdkBroadwaySurfaceClass
+ 
+ GType gdk_surface_broadway_get_type (void);
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++void _gdk_broadway_toplevel_page_resized (GdkSurface *surface);
++#endif
++
+ G_END_DECLS
+ 

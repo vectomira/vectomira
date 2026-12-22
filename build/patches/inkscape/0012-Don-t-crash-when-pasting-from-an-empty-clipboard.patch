@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 04:18:18 +0100
+Subject: [PATCH] Don't crash when pasting from an empty clipboard
+
+The content was used after checking that there is none, and an empty target
+was requested before looking for the best one.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WmmQFrF3doWmpdRKgvgkm1
+---
+ src/ui/clipboard.cpp | 14 +++++---------
+ 1 file changed, 5 insertions(+), 9 deletions(-)
+
+diff --git a/src/ui/clipboard.cpp b/src/ui/clipboard.cpp
+index 124514f..18ebb82 100644
+--- a/src/ui/clipboard.cpp
++++ b/src/ui/clipboard.cpp
+@@ -1619,11 +1619,7 @@ void ClipboardManagerImpl::_retrieveClipboard(Glib::ustring best_target)
+ {
+     if (_clipboard->is_local()) {
+         auto const content = _clipboard->get_content();
+-        if (!content) {
+-            _discardInternalClipboard();
+-        }
+-
+-        if (!GlibValue::from_content_provider<ClipboardSvg>(*content)) {
++        if (!content || !GlibValue::from_content_provider<ClipboardSvg>(*content)) {
+             _discardInternalClipboard();
+         }
+ 
+@@ -1633,10 +1629,6 @@ void ClipboardManagerImpl::_retrieveClipboard(Glib::ustring best_target)
+ 
+     _discardInternalClipboard();
+ 
+-    Glib::RefPtr<Gio::AsyncResult> result;
+-    _clipboard->read_async({best_target}, 0, [&] (auto &res) { result = res; });
+-    pump_until([&] { return result; });
+-
+     if (best_target.empty()) {
+         best_target = _getBestTarget();
+     }
+@@ -1645,6 +1637,10 @@ void ClipboardManagerImpl::_retrieveClipboard(Glib::ustring best_target)
+         return;
+     }
+ 
++    Glib::RefPtr<Gio::AsyncResult> result;
++    _clipboard->read_async({best_target}, 0, [&] (auto &res) { result = res; });
++    pump_until([&] { return result; });
++
+     // FIXME: Temporary hack until we add memory input.
+     // Save the clipboard contents to some file, then read it
+     auto const filename = get_tmp_filename("inkscape-clipboard-import");

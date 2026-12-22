@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 01:03:48 +0100
+Subject: [PATCH 1/3] build: static libgtk on Emscripten, without tools
+
+libgtk-4 is a static library, since wasm-ld does not make shared ones.
+gtk4-broadwayd, the tools and compose-parse are not built. Skip the GTK 2/3
+symbol check, which needs a dynamic main module.
+---
+ gdk/broadway/meson.build |  2 ++
+ gtk/gtkmain.c            |  5 +++++
+ gtk/meson.build          | 16 +++++++++++++++-
+ meson.build              |  7 +++++--
+ 4 files changed, 27 insertions(+), 3 deletions(-)
+
+diff --git a/gdk/broadway/meson.build b/gdk/broadway/meson.build
+index f0a77b3..84fff7e 100644
+--- a/gdk/broadway/meson.build
++++ b/gdk/broadway/meson.build
+@@ -61,6 +61,7 @@ libgdk_broadway = static_library('gdk-broadway',
+   dependencies: [gdk_deps, gdk_broadway_deps],
+ )
+ 
++if host_machine.system() != 'emscripten'
+ # gtk4-broadwayd
+ 
+ broadwayd_syslib = os_win32 ? cc.find_library('ws2_32') : shmlib
+@@ -80,3 +81,4 @@ executable('gtk4-broadwayd',
+   dependencies: [ broadwayd_syslib, gdk_deps ],
+   install: true,
+ )
++endif
+diff --git a/gtk/gtkmain.c b/gtk/gtkmain.c
+index 56ab1f0..8482723 100644
+--- a/gtk/gtkmain.c
++++ b/gtk/gtkmain.c
+@@ -489,6 +489,11 @@ setlocale_initialization (void)
+ static gboolean
+ _gtk_module_has_mixed_deps (GModule *module_to_check)
+ {
++#ifdef __EMSCRIPTEN__
++  /* Static linking: there is no main module to look into */
++  return FALSE;
++#endif
++
+   GModule *module;
+   gpointer func;
+   gboolean result;
+diff --git a/gtk/meson.build b/gtk/meson.build
+index 73853de..ad615e9 100644
+--- a/gtk/meson.build
++++ b/gtk/meson.build
+@@ -1063,6 +1063,17 @@ libgtk_static = static_library('gtk',
+   link_with: [libgtk_css, libgdk, libgsk ],
+ )
+ 
++if host_machine.system() == 'emscripten'
++# No shared libraries
++libgtk = static_library('gtk-4',
++  c_args: gtk_cargs + common_cflags,
++  include_directories: [confinc, gdkinc, gskinc, gtkinc],
++  dependencies: gtk_deps + [libgtk_css_dep, libgdk_dep, libgsk_dep],
++  link_whole: [libgtk_static, libgtk_css, libgdk, libgsk ],
++  gnu_symbol_visibility: 'hidden',
++  install: true,
++)
++else
+ libgtk = shared_library('gtk-4',
+   c_args: gtk_cargs + common_cflags,
+   include_directories: [confinc, gdkinc, gskinc, gtkinc],
+@@ -1075,6 +1086,7 @@ libgtk = shared_library('gtk-4',
+   gnu_symbol_visibility: 'hidden',
+   install: true,
+ )
++endif
+ 
+ gtk_dep_sources = [gtkconfig, gtkversion, gtktypebuiltins_h]
+ 
+@@ -1265,4 +1277,6 @@ libgtk_static_dep = declare_dependency(sources: gtk_dep_sources,
+   link_args: common_ldflags,
+ )
+ 
+-subdir('compose')
++if host_machine.system() != 'emscripten'
++  subdir('compose')
++endif
+diff --git a/meson.build b/meson.build
+index 272fdbf..5cc4c76 100644
+--- a/meson.build
++++ b/meson.build
+@@ -906,9 +906,12 @@ subdir('gdk')
+ subdir('gsk')
+ subdir('gtk')
+ 
+-subdir('tools')
+ subdir('po')
+-subdir('docs/reference')
++# The tools can't run in a browser, and linking them takes long. The docs need them.
++if host_machine.system() != 'emscripten'
++  subdir('tools')
++  subdir('docs/reference')
++endif
+ if get_option('build-demos')
+   subdir('demos')
+ endif

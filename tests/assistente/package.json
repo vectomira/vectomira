@@ -1,0 +1,6 @@
+{
+  "name": "assistente-prove",
+  "private": true,
+  "type": "module",
+  "dependencies": { "jsqr": "1.4.0" }
+}

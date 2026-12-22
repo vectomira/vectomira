@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{titoloApp}} – {{nome}}</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://{{dominio}}{{p}}/app/">
+{{{alternate}}}
+{{{icone}}}
+<link rel="stylesheet" href="{{a:stile.css}}">
+<link rel="stylesheet" href="{{a:app.css}}">
+<script type="application/json" id="dati">{{{dati}}}</script>
+<script type="module" src="{{a:app.js}}"></script>
+</head>
+<body class="pagina-app">
+<!-- broadway.js crea le finestre come div assoluti in body, con l'origine in 0,0: qui niente altro di assoluto
+     e niente prima di loro nel flusso. gtk-shell.js toglie #gtk-loading quando compare la prima finestra.
+     #lato e' fixed a destra e compare solo allora: vedi statici/lato.js. -->
+<main id="gtk-loading">
+  <div class="carico">
+    <svg class="tratto" viewBox="60 60 580 380" aria-hidden="true"><path class="traccia" d="{{uccello}}"/><path class="fatto" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" d="{{uccello}}"/></svg>
+    <h1 id="stato">{{ta:scarico}}</h1>
+    <progress id="barra" max="1" value="0" aria-labelledby="stato"></progress>
+    <p id="quanto" class="quanto">&nbsp;</p>
+    <p id="testo" class="nota">{{nota}}</p>
+    <p id="azioni" class="azioni"><a href="{{p}}/licenses/">{{ta:sorgenti}}</a> <a href="{{p}}/">{{ta:indietro}}</a></p>
+    <details id="dettagli" hidden><summary>{{ta:dettagli}}</summary><pre></pre></details>
+    <noscript><p>{{ta:noScript}}</p></noscript>
+  </div>
+</main>
+<aside id="lato" aria-label="{{ta:lato}}" hidden>
+  <section id="pannello" aria-labelledby="titolo-assistente" hidden>
+    <div id="bordo" role="separator" aria-orientation="vertical" aria-label="{{ta:ridimensiona}}" aria-controls="pannello" tabindex="0"></div>
+    <header><h2 id="titolo-assistente">{{ta:assistenteTitolo}}</h2><button type="button" id="chiudi-assistente" aria-label="{{ta:chiudi}}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 15 15M15 5 5 15"/></svg></button></header>
+    <div id="assistente"><p>{{ta:assistenteTesto}}</p><p><a href="{{p}}/assistant/" target="_blank" rel="noopener">{{ta:assistenteLink}}</a></p></div>
+  </section>
+  <div id="barra-lato">
+    <button type="button" id="apri-assistente" aria-expanded="false" aria-controls="pannello" title="{{ta:apriAssistente}}" aria-label="{{ta:apriAssistente}}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v10H9l-4 3v-3H3z"/><path d="M6.5 9h.01M10 9h.01M13.5 9h.01"/></svg></button>
+    <button type="button" id="apri-info" aria-haspopup="dialog" title="{{ta:info}}" aria-label="{{ta:info}}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9.5v4M10 6.5h.01"/></svg></button>
+  </div>
+  <dialog id="info" aria-labelledby="titolo-info">
+    <h2 id="titolo-info">{{ta:infoTitolo}}</h2>
+    <p>{{{avviso}}}</p>
+    <p>{{ta:infoLicenza}}</p>
+    <ul>
+      <li><a href="{{repository}}" target="_blank" rel="noopener">{{ta:infoSorgenti}}</a></li>
+      <li><a href="{{p}}/licenses/" target="_blank" rel="noopener">{{ta:infoLicenze}}</a></li>
+      <li><a href="{{p}}/" target="_blank" rel="noopener">{{ta:infoSito}}</a></li>
+    </ul>
+    <p class="nota">{{ta:nuovaScheda}} {{ta:scorciatoia}}</p>
+    <form method="dialog" class="azioni"><button autofocus>{{ta:chiudi}}</button></form>
+  </dialog>
+</aside>
+</body>
+</html>

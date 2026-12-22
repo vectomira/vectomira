@@ -1,0 +1,11 @@
+/* Avvisi delle estensioni sopra la finestra di Inkscape. */
+#ink-estensioni {
+  position: fixed; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 100000;
+  display: flex; flex-direction: column; gap: 8px; font: 14px system-ui, sans-serif; color: #f2f2f2;
+}
+#ink-estensioni > div { background: #2b2b2b; border: 1px solid #555; border-radius: 8px; padding: 10px 14px; box-shadow: 0 4px 16px #0006; }
+#ink-estensioni .ink-carico { display: flex; align-items: center; gap: 12px; }
+#ink-estensioni .ink-esito { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 480px; max-height: 50vh; overflow: auto; }
+#ink-estensioni a { color: #8ab4ff; overflow-wrap: anywhere; }
+#ink-estensioni button { font: inherit; color: inherit; background: #444; border: 1px solid #777; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+#ink-estensioni :focus-visible { outline: 2px solid #8ab4ff; }

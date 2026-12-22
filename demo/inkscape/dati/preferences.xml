@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Preferenze iniziali nella pagina: Inkscape le unisce ai suoi valori predefiniti.
+     boot/mode 0: niente schermata di benvenuto. savewindowgeometry 0 + defaultwindowsize 2: finestra
+     massimizzata; con Broadway solo le finestre massimizzate seguono la misura della scheda.
+     autosave ogni 2 minuti invece di 10: una pagina si chiude piu' facilmente di un programma. -->
+<inkscape version="1">
+  <group id="options">
+    <group id="boot" mode="0"/>
+    <group id="savewindowgeometry" value="0"/>
+    <group id="defaultwindowsize" value="2"/>
+    <group id="autosave" enable="1" interval="2"/>
+  </group>
+</inkscape>

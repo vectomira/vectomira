@@ -1,0 +1,102 @@
+From 674da09f8b5afc503990a681e4288dc7697cc0b9 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser
+Date: Tue, 22 Dec 2026 00:36:39 +0100
+Subject: [PATCH 51/53] Emscripten: main context for a single, suspendable
+ thread
+
+- Use spike_mainloop_poll() as default poll function when the runtime
+  provides it, so that waiting gives control back to the browser.
+- Wake up poll() when a source is attached or changed while it is waiting,
+  even though the caller is the (only) thread that owns the context.
+- g_get_worker_context() returns the default context: no thread to run it.
+---
+ glib/gmain.c | 34 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/glib/gmain.c b/glib/gmain.c
+index 94dcb7c..80b8695 100644
+--- a/glib/gmain.c
++++ b/glib/gmain.c
+@@ -217,6 +217,11 @@ struct _GMainContext
+   gboolean poll_changed;
+ 
+   GPollFunc poll_func;
++#ifdef __EMSCRIPTEN__
++  /* > 0 while the poll function is running, that is while the wasm stack may
++   * be suspended (JSPI) and JS events may call back into GLib. */
++  guint in_poll;
++#endif
+ 
+   gint64   time;
+   gboolean time_is_fresh;
+@@ -341,6 +346,14 @@ static gboolean g_main_context_check_unlocked   (GMainContext *context,
+                                                  GPollFD      *fds,
+                                                  gint          n_fds);
+ static void g_main_context_dispatch_unlocked    (GMainContext *context);
++#ifdef __EMSCRIPTEN__
++/* Provided by the application runtime when it is linked in (see
++ * build/runtime/spike-mainloop.c): default poll function of every context. */
++extern gint spike_mainloop_poll (GPollFD *ufds,
++                                 guint    nfds,
++                                 gint     timeout) __attribute__ ((weak));
++#endif
++
+ static void g_main_context_poll_unlocked        (GMainContext *context,
+                                                  gint64        timeout_usec,
+                                                  int           priority,
+@@ -702,6 +715,10 @@ g_main_context_new_with_flags (GMainContextFlags flags)
+   context->next_id = 1;
+ 
+   context->poll_func = g_poll;
++#ifdef __EMSCRIPTEN__
++  if (spike_mainloop_poll != NULL)
++    context->poll_func = spike_mainloop_poll;
++#endif
+   
+   context->cached_poll_array = NULL;
+   context->cached_poll_array_size = 0;
+@@ -1266,6 +1283,11 @@ g_source_attach_unlocked (GSource      *source,
+    */
+   if (do_wakeup &&
+       (context->flags & G_MAIN_CONTEXT_FLAGS_OWNERLESS_POLLING ||
++#ifdef __EMSCRIPTEN__
++       /* There is one thread, so the owner is always "self"; still, a source
++        * attached by a JS event while poll() is suspended must wake it up. */
++       context->in_poll > 0 ||
++#endif
+        (context->owner && context->owner != G_THREAD_SELF)))
+     {
+       g_wakeup_signal (context->wakeup);
+@@ -4820,6 +4842,10 @@ g_main_context_poll_unlocked (GMainContext *context,
+ #endif
+       poll_func = context->poll_func;
+ 
++#ifdef __EMSCRIPTEN__
++      context->in_poll++;
++#endif
++
+ #if defined(HAVE_PPOLL) && defined(HAVE_POLL)
+       if (poll_func == g_poll)
+         {
+@@ -4848,6 +4874,9 @@ g_main_context_poll_unlocked (GMainContext *context,
+         }
+ 
+       errsv = errno;
++#ifdef __EMSCRIPTEN__
++      context->in_poll--;
++#endif
+       if (ret < 0 && errsv != EINTR)
+ 	{
+ #ifndef G_OS_WIN32
+@@ -6801,6 +6830,11 @@ glib_worker_main (gpointer data)
+ GMainContext *
+ g_get_worker_context (void)
+ {
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++  /* No worker thread: its sources run in the main loop. */
++  return g_main_context_default ();
++#endif
++
+   static gsize initialised;
+ 
+   if (g_once_init_enter (&initialised))

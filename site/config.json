@@ -1,0 +1,118 @@
+{
+  "nome": "Vectomira",
+  "nomeProvvisorio": false,
+  "dominio": "vectomira.com",
+  "dominioAttivo": false,
+  "repository": "https://github.com/Erryb95/vectomira",
+  "contatto": "contact@vectomira.com",
+  "worker": "vectomira",
+  "ospite": "Cloudflare",
+  "isolamento": false,
+  "lingue": {
+    "en": {
+      "hreflang": "en",
+      "percorso": "",
+      "nome": "English",
+      "locale": "en_GB"
+    },
+    "zh": {
+      "hreflang": "zh-Hans",
+      "percorso": "/zh",
+      "nome": "简体中文",
+      "locale": "zh_CN"
+    }
+  },
+  "app": {
+    "inkscape": {
+      "editor": true,
+      "gruppi": [
+        "base",
+        "gtkmm",
+        "inkscape"
+      ],
+      "env": {
+        "INKSCAPE_DATADIR": "/usr/share",
+        "INKSCAPE_PROFILE_DIR": "/home/web_user/inkscape",
+        "INKSCAPE_APP_ID_TAG": "web",
+        "_INKSCAPE_GC": "enable"
+      },
+      "titolo": {
+        "en": "Editor",
+        "zh": "编辑器"
+      },
+      "descrizione": {
+        "en": "the vector editor",
+        "zh": "矢量图形编辑器"
+      },
+      "estensioni": true,
+      "avvio": {
+        "zh": [
+          "cjk.otf",
+          "zh_CN-inkscape.mo",
+          "zh_CN-gtk40.mo"
+        ]
+      }
+    },
+    "gtk4-demo": {
+      "gruppi": [
+        "base"
+      ],
+      "titolo": {
+        "en": "GTK Demo",
+        "zh": "GTK Demo"
+      },
+      "descrizione": {
+        "en": "GTK Demo, the test program of the toolkit the editor is built on",
+        "zh": "GTK Demo，即编辑器所用界面工具库的官方演示程序"
+      }
+    },
+    "gtkmm-prova": {
+      "gruppi": [
+        "base",
+        "gtkmm"
+      ],
+      "titolo": {
+        "en": "gtkmm test",
+        "zh": "gtkmm 测试程序"
+      },
+      "descrizione": {
+        "en": "a small test program for the interface libraries the editor is built on",
+        "zh": "一个用来测试编辑器界面库的小程序"
+      }
+    }
+  },
+  "assistente": {
+    "cartella": "assistente",
+    "includi": [
+      "pagina",
+      "protocollo"
+    ],
+    "modulo": "pagina/monta.mjs",
+    "servizio": "/assistente/v1/turno",
+    "fornitore": null,
+    "conservazione": {
+      "en": null,
+      "zh": null
+    },
+    "pagamento": {
+      "en": null,
+      "zh": null
+    }
+  },
+  "piani": [
+    {
+      "nome": {
+        "en": null,
+        "zh": null
+      },
+      "prezzo": {
+        "en": null,
+        "zh": null
+      },
+      "note": {
+        "en": null,
+        "zh": null
+      }
+    }
+  ]
+}

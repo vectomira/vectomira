@@ -1,0 +1,34 @@
+Spike GTK4 nel browser: su Emscripten niente esempi, test (non hanno un'opzione) e generate_defs_*.
+Gli eseguibili non servono e non si collegano (res_query manca nella libc); esempi e test chiedono
+dependency('threads'), che Meson traduce in -pthread.
+
+--- a/meson.build
++++ b/meson.build
+@@ -286,8 +286,10 @@ subdir('glib/glibmm')
+ subdir('gio')
+ subdir('MSVC_NMake/giomm')
+ subdir('gio/giomm')
+-subdir('examples')
+-subdir('tests')
++if host_machine.system() != 'emscripten'
++  subdir('examples')
++  subdir('tests')
++endif
+ subdir('docs/reference')
+ 
+ # Add a ChangeLog file to the distribution directory.
+--- a/tools/extra_defs_gen/meson.build
++++ b/tools/extra_defs_gen/meson.build
+@@ -33,6 +33,7 @@ endif
+ 
+ install_headers('generate_extra_defs.h', subdir: glibmm_pcname / 'glibmm_generate_extra_defs')
+ 
++if host_machine.system() != 'emscripten'
+ executable('generate_defs_glib', 'generate_defs_glib.cc',
+   dependencies: glibmm_build_dep,
+   link_with: glibmm_generate_extra_defs_library,
+@@ -46,3 +47,4 @@ executable('generate_defs_gio', 'generate_defs_gio.cc',
+   implicit_include_directories: false,
+   install: false,
+ )
++endif

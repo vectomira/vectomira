@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with an old editor (http://example.com/) -->
+<!-- unused comment, unused comment, unused comment, unused comment -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" width="640" height="420" viewBox="0 0 640 420" id="svg1" version="1.1">
+  <metadata id="metadata5"><rdf:RDF><cc:Work rdf:about=""><dc:format>image/svg+xml</dc:format><dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/><dc:title>unused title</dc:title></cc:Work></rdf:RDF></metadata>
+  <defs id="defs1"><linearGradient id="unused1"><stop offset="0" stop-color="#ff0000" id="u1"/><stop offset="1" stop-color="#0000ff" id="u2"/></linearGradient><linearGradient id="unused2"><stop offset="0" stop-color="#00ff00" id="u3"/><stop offset="1" stop-color="#0000ff" id="u4"/></linearGradient><filter id="unusedfilter"><feGaussianBlur stdDeviation="3.00000000" id="u5"/></filter></defs>
+  <g id="g10"><g id="g11"><g id="g12"></g></g></g>
+  <g id="g20" style="opacity:1;fill-opacity:1;stroke:none"><g id="g21">
+    <rect id="r1" x="40.0000000001" y="50.00000000002" width="180.00000000003" height="120.0000000000004" style="fill:#4477aa;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"/>
+    <rect id="r2" x="260.0000000001" y="50.00000000002" width="180.00000000003" height="120.0000000000004" style="fill:#ee6677;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"/>
+    <path id="p1" d="M 40.000000,220.000000 L 120.000000,220.000000 L 200.000000,220.000000 L 200.000000,340.000000 L 40.000000,340.000000 L 40.000000,220.000000 Z" style="fill:#228833;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"/>
+    <circle id="c1" cx="360.0000000" cy="280.00000000" r="64.0000000000" style="fill:#ccbb44;fill-opacity:1;fill-rule:evenodd;stroke:none;stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"/>
+  </g></g>
+</svg>

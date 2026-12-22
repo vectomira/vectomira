@@ -1,0 +1,19 @@
+{
+  "indirizzo": "tests/misure/pagina-finta/",
+  "vista": { "width": 1280, "height": 800 },
+  "preparazione": [{ "tipo": "click", "x": 560, "y": 66 }],
+  "ciclo": [
+    { "tipo": "rotella", "x": 200, "y": 300, "dy": 100, "volte": 20 },
+    { "tipo": "rotella", "x": 200, "y": 300, "dy": -100, "volte": 20 },
+    { "tipo": "scrivi", "testo": "ciao GTK" },
+    { "tipo": "tasto", "tasto": "Backspace", "volte": 3 },
+    { "tipo": "tasto", "tasto": "Escape" },
+    { "tipo": "trascina", "x": 100, "y": 100, "x2": 300, "y2": 400 },
+    { "tipo": "click", "x": 560, "y": 156 },
+    { "tipo": "attesa", "ms": 300 }
+  ],
+  "verificaFinale": {
+    "azioni": [{ "tipo": "click", "x": 560, "y": 156 }],
+    "console": "^STATO contatore="
+  }
+}

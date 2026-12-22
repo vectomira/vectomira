@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 02:20:30 +0100
+Subject: [PATCH] Pass std::array data to OpenGL without relying on iterators
+ being pointers
+
+std::array iterators are a class type in libc++ with bounded iterators.
+---
+ src/ui/widget/canvas/glgraphics.cpp | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/src/ui/widget/canvas/glgraphics.cpp b/src/ui/widget/canvas/glgraphics.cpp
+index 6bfb52a..5944541 100644
+--- a/src/ui/widget/canvas/glgraphics.cpp
++++ b/src/ui/widget/canvas/glgraphics.cpp
+@@ -688,8 +688,8 @@ void GLGraphics::paint_widget(Fragment const &view, PaintArgs const &a, Cairo::R
+             glDisable(GL_BLEND);
+             glUseProgram(checker.id);
+             glUniform1f(checker.loc("size"), 12.0 * scale_factor);
+-            glUniform3fv(checker.loc("col1"), 1, std::begin(rgb_to_array(page)));
+-            glUniform3fv(checker.loc("col2"), 1, std::begin(checkerboard_darken(page)));
++            glUniform3fv(checker.loc("col1"), 1, rgb_to_array(page).data());
++            glUniform3fv(checker.loc("col2"), 1, checkerboard_darken(page).data());
+             geom_to_uniform(Geom::Scale(2.0, -2.0) * Geom::Translate(-1.0, 1.0), checker.loc("mat"), checker.loc("trans"));
+             geom_to_uniform({1.0, 1.0}, checker.loc("subrect"));
+             glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+@@ -707,8 +707,8 @@ void GLGraphics::paint_widget(Fragment const &view, PaintArgs const &a, Cairo::R
+         // Pages
+         glUseProgram(checker.id);
+         glUniform1f(checker.loc("size"), 12.0 * scale_factor);
+-        glUniform3fv(checker.loc("col1"), 1, std::begin(rgb_to_array(page)));
+-        glUniform3fv(checker.loc("col2"), 1, std::begin(checkerboard_darken(page)));
++        glUniform3fv(checker.loc("col1"), 1, rgb_to_array(page).data());
++        glUniform3fv(checker.loc("col2"), 1, checkerboard_darken(page).data());
+         geom_to_uniform({1.0, 1.0}, checker.loc("subrect"));
+         for (auto &rect : pi.pages) {
+             set_page_transform(rect, checker);
+@@ -718,8 +718,8 @@ void GLGraphics::paint_widget(Fragment const &view, PaintArgs const &a, Cairo::R
+         glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+ 
+         // Desk
+-        glUniform3fv(checker.loc("col1"), 1, std::begin(rgb_to_array(desk)));
+-        glUniform3fv(checker.loc("col2"), 1, std::begin(checkerboard_darken(desk)));
++        glUniform3fv(checker.loc("col1"), 1, rgb_to_array(desk).data());
++        glUniform3fv(checker.loc("col2"), 1, checkerboard_darken(desk).data());
+         geom_to_uniform(Geom::Scale(2.0, -2.0) * Geom::Translate(-1.0, 1.0), checker.loc("mat"), checker.loc("trans"));
+         geom_to_uniform({1.0, 1.0}, checker.loc("subrect"));
+         glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+@@ -740,7 +740,7 @@ void GLGraphics::paint_widget(Fragment const &view, PaintArgs const &a, Cairo::R
+ 
+             glUniform1f(shadow.loc("size"), shadow_size);
+             glUniform2fv(shadow.loc("dir"), 1, std::begin({(GLfloat)dir.x(), (GLfloat)dir.y()}));
+-            glUniform4fv(shadow.loc("shadow_col"), 1, std::begin(premultiplied(rgba_to_array(shadow_color))));
++            glUniform4fv(shadow.loc("shadow_col"), 1, premultiplied(rgba_to_array(shadow_color)).data());
+             for (auto &rect : pi.pages) {
+                 set_page_transform(rect, shadow);
+                 glDrawArrays(GL_TRIANGLES, 0, 3);

@@ -1,0 +1,17 @@
+Spike GTK4 nel browser: niente strumenti (pango-view, pango-list, ...) su Emscripten.
+
+--- a/meson.build	2026-12-22 01:01:05.711612600 +0100
++++ b/meson.build	2026-12-22 01:01:07.398297200 +0100
+@@ -559,8 +559,10 @@
+ pango_inc = include_directories('pango')
+ 
+ subdir('pango')
+-subdir('utils')
+-subdir('tools')
++if host_system != 'emscripten'
++  subdir('utils')
++  subdir('tools')
++endif
+ subdir('docs')
+ if get_option('build-testsuite')
+   subdir('tests')

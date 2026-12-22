@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 02:20:31 +0100
+Subject: [PATCH] Render canvas tiles in the main thread on Emscripten
+
+Boost.Asio does not support the platform, and there are no threads.
+---
+ src/ui/CMakeLists.txt                     |  1 +
+ src/ui/widget/canvas.cpp                  |  8 +++++++
+ src/ui/widget/canvas/inline-thread-pool.h | 29 +++++++++++++++++++++++
+ 3 files changed, 38 insertions(+)
+ create mode 100644 src/ui/widget/canvas/inline-thread-pool.h
+
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+index 89b0696..139c366 100644
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -522,6 +522,7 @@ target_sources(inkscape_base PRIVATE
+ 	widget/canvas/texture.h
+ 	widget/canvas/texturecache.h
+ 	widget/canvas/graphics.h
++	widget/canvas/inline-thread-pool.h
+ 	widget/canvas/pixelstreamer.h
+ 	widget/canvas/updaters.h
+ 	widget/canvas/framecheck.h
+diff --git a/src/ui/widget/canvas.cpp b/src/ui/widget/canvas.cpp
+index 899ced7..4b8f9d8 100644
+--- a/src/ui/widget/canvas.cpp
++++ b/src/ui/widget/canvas.cpp
+@@ -15,8 +15,12 @@
+ #include "canvas.h"
+ 
+ #include <thread>
++#ifdef __EMSCRIPTEN__
++#include "ui/widget/canvas/inline-thread-pool.h"
++#else
+ #include <boost/asio/thread_pool.hpp>
+ #include <boost/asio/post.hpp>
++#endif
+ #ifdef _WIN32
+ #undef DOUBLE_CLICK
+ #endif
+@@ -434,6 +438,10 @@ Canvas::Canvas()
+ 
+ int CanvasPrivate::get_numthreads() const
+ {
++#ifdef __EMSCRIPTEN__
++    // Tiles are rendered in the main thread, see inline-thread-pool.h.
++    return 1;
++#endif
+     if (int n = prefs.numthreads; n > 0) {
+         // First choice is the value set in preferences.
+         return n;
+diff --git a/src/ui/widget/canvas/inline-thread-pool.h b/src/ui/widget/canvas/inline-thread-pool.h
+new file mode 100644
+index 0000000..48acdf4
+--- /dev/null
++++ b/src/ui/widget/canvas/inline-thread-pool.h
+@@ -0,0 +1,29 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/** @file
++ * Stand-in for the parts of boost::asio used by the canvas, for platforms without threads.
++ * Posted work runs at once in the calling thread; Synchronizer then reports the end of the
++ * redraw through its dispatcher, from the main loop, exactly as with real threads.
++ *
++ * Released under GNU GPL v2+, read the file 'COPYING' for more information.
++ */
++#ifndef INKSCAPE_UI_WIDGET_CANVAS_INLINE_THREAD_POOL_H
++#define INKSCAPE_UI_WIDGET_CANVAS_INLINE_THREAD_POOL_H
++
++#include <utility>
++
++namespace boost::asio {
++
++struct thread_pool
++{
++    explicit thread_pool(int /*num_threads*/) {}
++};
++
++template <typename F>
++void post(thread_pool &, F &&f)
++{
++    std::forward<F>(f)();
++}
++
++} // namespace boost::asio
++
++#endif // INKSCAPE_UI_WIDGET_CANVAS_INLINE_THREAD_POOL_H

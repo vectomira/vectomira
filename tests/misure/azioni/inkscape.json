@@ -1,0 +1,50 @@
+{
+  "indirizzo": "demo/inkscape/",
+  "vista": { "width": 1280, "height": 800 },
+  "ciclo": [
+    { "tipo": "click", "x": 18, "y": 263 },
+    { "tipo": "trascina", "x": 300, "y": 220, "x2": 430, "y2": 320, "passi": 15 },
+    { "tipo": "click", "x": 18, "y": 295 },
+    { "tipo": "trascina", "x": 400, "y": 300, "x2": 560, "y2": 420, "passi": 15 },
+    { "tipo": "click", "x": 18, "y": 164 },
+    { "tipo": "click", "x": 320, "y": 240 },
+    { "tipo": "trascina", "x": 320, "y": 240, "x2": 360, "y2": 280, "passi": 15 },
+    { "tipo": "tasto", "tasto": "Control+d" },
+    { "tipo": "tasto", "tasto": "ArrowRight", "volte": 5 },
+    { "tipo": "tasto", "tasto": "Control+z", "volte": 3 },
+    { "tipo": "click", "x": 18, "y": 522 },
+    { "tipo": "click", "x": 330, "y": 560 },
+    { "tipo": "scrivi", "testo": "Hello wasm", "pausaMs": 50 },
+    { "tipo": "tasto", "tasto": "Escape" },
+    { "tipo": "click", "x": 18, "y": 164 },
+    { "tipo": "tasto", "tasto": "Control+c" },
+    { "tipo": "tasto", "tasto": "Control+a" },
+    { "tipo": "rotella", "x": 450, "y": 400, "dy": 100, "volte": 5, "pausaMs": 60 },
+    { "tipo": "rotella", "x": 450, "y": 400, "dy": -100, "volte": 5, "pausaMs": 60 },
+    { "tipo": "tasto", "tasto": "4" },
+    { "tipo": "tasto", "tasto": "5" },
+    { "tipo": "tasto", "tasto": "Control+Shift+l" },
+    { "tipo": "attesa", "ms": 600 },
+    { "tipo": "tasto", "tasto": "Control+Shift+f" },
+    { "tipo": "attesa", "ms": 600 },
+    { "tipo": "tasto", "tasto": "Control+Shift+p" },
+    { "tipo": "attesa", "ms": 1200 },
+    { "tipo": "click", "x": 916, "y": 156 },
+    { "tipo": "attesa", "ms": 500 },
+    { "tipo": "click", "x": 18, "y": 51 },
+    { "tipo": "attesa", "ms": 400 },
+    { "tipo": "tasto", "tasto": "Escape" },
+    { "tipo": "click", "x": 700, "y": 600 },
+    { "tipo": "tasto", "tasto": "Control+a" },
+    { "tipo": "tasto", "tasto": "Delete" },
+    { "tipo": "attesa", "ms": 300 }
+  ],
+  "verificaFinale": {
+    "azioni": [
+      { "tipo": "click", "x": 18, "y": 263 },
+      { "tipo": "trascina", "x": 480, "y": 340, "x2": 600, "y2": 440, "passi": 10 },
+      { "tipo": "attesa", "ms": 800 }
+    ],
+    "area": { "x": 490, "y": 350, "width": 90, "height": 70 }
+  }
+}

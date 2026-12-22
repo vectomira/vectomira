@@ -1,0 +1,106 @@
+From 0e51a5af9d1840ab044a99259dcf87b5bbe475b5 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser
+Date: Tue, 22 Dec 2026 00:36:39 +0100
+Subject: [PATCH 52/53] Emscripten: run thread pool tasks synchronously
+
+Without pthreads g_thread_new() always fails. g_thread_pool_push() runs the
+task in the caller, and GTask, which is built on it, completes through the
+main context exactly once as usual.
+---
+ gio/gtask.c        | 15 ++++++++++++++-
+ glib/gthreadpool.c | 19 +++++++++++++++++++
+ 2 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/gio/gtask.c b/gio/gtask.c
+index 45006c2..a4bb181 100644
+--- a/gio/gtask.c
++++ b/gio/gtask.c
+@@ -586,6 +586,11 @@ struct _GTask {
+ 
+   /* Protected by the lock when task is threaded: */
+   guint thread_complete : 1;
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++  /* g_task_thread_complete() already returned the task from inside
++   * g_thread_pool_push(), which runs the task function synchronously. */
++  guint returned_inline : 1;
++#endif
+   guint return_on_cancel : 1;
+   guint : 0;
+ 
+@@ -1512,7 +1517,12 @@ g_task_thread_complete (GTask *task)
+   if (task->synchronous)
+     g_cond_signal (&task->cond);
+   else
+-    g_task_return (task, G_TASK_RETURN_FROM_THREAD);
++    {
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++      task->returned_inline = TRUE;
++#endif
++      g_task_return (task, G_TASK_RETURN_FROM_THREAD);
++    }
+ }
+ 
+ static gboolean
+@@ -1712,6 +1722,9 @@ g_task_run_in_thread (GTask           *task,
+   if (task->thread_complete)
+     {
+       g_mutex_unlock (&task->lock);
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++      if (!task->returned_inline)
++#endif
+       g_task_return (task, G_TASK_RETURN_FROM_THREAD);
+     }
+   else
+diff --git a/glib/gthreadpool.c b/glib/gthreadpool.c
+index 8441b9d..30c44ff 100644
+--- a/glib/gthreadpool.c
++++ b/glib/gthreadpool.c
+@@ -418,6 +418,11 @@ g_thread_pool_start_thread (GRealThreadPool  *pool,
+ {
+   gboolean success = FALSE;
+ 
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++  /* No threads: g_thread_pool_push() runs the task itself. */
++  return TRUE;
++#endif
++
+   if (pool->max_threads != -1 && pool->num_threads >= (guint) pool->max_threads)
+     /* Enough threads are already running */
+     return TRUE;
+@@ -624,7 +629,11 @@ g_thread_pool_new_full (GFunc           func,
+    * created immediately below and are running forever, so they will
+    * automatically inherit the scheduler settings from this very thread.
+    */
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++  if (FALSE)
++#else
+   if (!exclusive && !spawn_thread_queue)
++#endif
+     {
+       GThread *pool_spawner = NULL;
+ 
+@@ -647,7 +656,11 @@ g_thread_pool_new_full (GFunc           func,
+     }
+   G_UNLOCK (init);
+ 
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++  if (FALSE)
++#else
+   if (retval->pool.exclusive && local_error == NULL)
++#endif
+     {
+       g_async_queue_lock (retval->queue);
+ 
+@@ -715,6 +728,12 @@ g_thread_pool_push (GThreadPool  *pool,
+ 
+   result = TRUE;
+ 
++#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
++  /* No threads: run the task synchronously in the caller. */
++  real->pool.func (data, real->pool.user_data);
++  return TRUE;
++#endif
++
+   g_async_queue_lock (real->queue);
+ 
+   if (g_async_queue_length_unlocked (real->queue) >= 0)

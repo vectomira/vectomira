@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">
+  <defs>
+    <linearGradient id="g"><stop offset="0" stop-color="#ff8800"/><stop offset="1" stop-color="#8800ff"/></linearGradient>
+    <filter id="b"><feGaussianBlur stdDeviation="4"/></filter>
+  </defs>
+  <rect id="sfondo" width="400" height="300" fill="#e8f0ff"/>
+  <rect id="ombra" x="38" y="48" width="140" height="90" fill="#000" opacity=".5" filter="url(#b)"/>
+  <rect id="rettangolo" x="30" y="40" width="140" height="90" fill="url(#g)"/>
+  <circle id="cerchio" cx="290" cy="90" r="60" fill="#00aa44" stroke="#003311" stroke-width="6"/>
+  <path id="curva" d="M30 260 C 100 160, 200 320, 370 200" fill="none" stroke="#cc0033" stroke-width="8"/>
+  <text id="testo" x="200" y="190" font-family="DejaVu Sans" font-size="28" text-anchor="middle">Prova SVG</text>
+</svg>

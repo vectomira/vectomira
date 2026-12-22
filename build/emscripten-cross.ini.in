@@ -1,0 +1,33 @@
+# Cross-file Meson per Emscripten. Generato in $WORK/emscripten-cross.ini da build/lib.sh.
+[binaries]
+c = 'emcc'
+cpp = 'em++'
+ar = 'emar'
+ranlib = 'emranlib'
+strip = 'emstrip'
+pkg-config = ['pkg-config', '--static']
+exe_wrapper = 'node'
+# Strumenti GLib dell'host. Senza queste righe Meson legge i percorsi da glib-2.0.pc e
+# gio-2.0.pc del sysroot wasm, dove non esistono (o, su Windows, non sono eseguibili).
+glib-genmarshal = 'glib-genmarshal'
+glib-mkenums = 'glib-mkenums'
+glib-compile-resources = 'glib-compile-resources'
+glib-compile-schemas = 'glib-compile-schemas'
+gdbus-codegen = 'gdbus-codegen'
+
+[built-in options]
+c_args = [@CFLAGS_LIST@, '-I@PREFIX@/include']
+cpp_args = [@CFLAGS_LIST@, '-I@PREFIX@/include']
+c_link_args = [@CFLAGS_LIST@, '-L@PREFIX@/lib']
+cpp_link_args = [@CFLAGS_LIST@, '-L@PREFIX@/lib']
+default_library = 'static'
+
+[properties]
+needs_exe_wrapper = true
+growing_stack = true
+
+[host_machine]
+system = 'emscripten'
+cpu_family = 'wasm32'
+cpu = 'wasm32'
+endian = 'little'

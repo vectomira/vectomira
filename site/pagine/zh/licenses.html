@@ -1,0 +1,32 @@
+<!--{"titolo":"源代码与许可证：{{nome}}","descrizione":"如何获取 {{nome}} 的源代码，以及各组件的许可证。"}-->
+<h1>源代码与许可证</h1>
+<p class="guida">{{nome}} 由自由软件构成。你可以使用、研究、修改和分享它。</p>
+<h2>获取源代码</h2>
+<p><a href="{{repository}}">源代码仓库</a>包含重新构建本站程序所需的全部内容：我们自己的代码、对各个库的修改，以及构建脚本。脚本会自动下载下表所列的原始版本。</p>
+<p>如果无法从仓库获取，请写信至 <a href="mailto:{{contatto}}">{{contatto}}</a>，我们会把源代码发给你。</p>
+<h2>编辑器</h2>
+<p>{{{avviso}}}</p>
+<p>Inkscape 的大部分代码采用 GNU GPL 第 2 版或更高版本，完整程序则适用 <a href="/licenses/gpl-3.txt">GNU GPL 第 3 版</a>或更高版本。{{#editor=anteprima-tecnica}}目前的预览版尚不包含 Inkscape 的代码；加入之后，Inkscape 及其依赖库也会列入下表。{{/}}</p>
+<p>Inkscape 是 Software Freedom Conservancy, Inc. 的商标，本站仅用它说明代码来源。</p>
+<h2>{{#editor=anteprima-tecnica}}预览版包含的组件{{/}}{{#editor=disponibile}}程序包含的组件{{/}}</h2>
+<div class="largo" tabindex="0" role="region" aria-label="组件列表">
+<table>
+  <thead><tr><th scope="col">组件</th><th scope="col">版本</th><th scope="col">许可证</th><th scope="col">我们是否修改</th></tr></thead>
+  <tbody>{{{componenti}}}</tbody>
+</table>
+</div>
+<p>点击组件名称可前往其原始源代码。标为“是”的组件由我们于 2026 年 12 月修改，使其能在浏览器中运行；这些修改沿用各个库自身的许可证。本软件部分内容的版权归 The FreeType Project（<a href="https://freetype.org/">freetype.org</a>）所有，© The FreeType Project，保留所有权利。</p>
+<h2>Python 与扩展</h2>
+<p>{{#estensioni=dimostrazione}}预览版尚不包含这些组件。下表是我们进行<a href="/zh/extensions/">扩展测试</a>时使用的版本，将随编辑器一起提供。{{/}}{{#estensioni=disponibile}}这些组件会在你第一次使用<a href="/zh/extensions/">扩展</a>时下载。{{/}}扩展采用 GNU GPL 第 2 版或更高版本。它们使用的部分库（例如 scour）采用 Apache License 2.0，该许可证与 GPL 第 3 版兼容，但与第 2 版不兼容，因此合并后的程序适用 GPL 第 3 版或更高版本。</p>
+<div class="largo" tabindex="0" role="region" aria-label="Python 组件列表">
+<table>
+  <thead><tr><th scope="col">组件</th><th scope="col">版本</th><th scope="col">许可证</th><th scope="col">我们是否修改</th></tr></thead>
+  <tbody>{{{componentiPython}}}</tbody>
+</table>
+</div>
+<h2>本站的图片与文字</h2>
+<p>小鸟和图标由我们自己绘制。扩展部分的图片，是 Inkscape 扩展处理这只小鸟后得到的结果。</p>
+{{#editor=disponibile}}<h2>中文字体与翻译</h2>
+<p>中文字体为 Noto Sans SC，采用 <a href="/licenses/ofl-1.1.txt">SIL Open Font License 1.1</a>。我们提供原始文件，以及一份只含常用字符的较小文件。中文界面文字来自 Inkscape 和 GTK 的源代码。</p>
+{{/}}<h2>免责声明</h2>
+<p>发布本软件是希望它能有所帮助，但不提供任何担保，也不包括对适销性或特定用途适用性的默示担保。具体条款以各许可证原文为准。</p>

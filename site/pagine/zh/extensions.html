@@ -1,0 +1,19 @@
+<!--{"titolo":"扩展：{{nome}}","descrizione":"Inkscape 自带的 {{estTotale}} 个扩展中，有 {{estOk}} 个通过了我们的浏览器测试。本页按类别列出全部扩展，并说明其余扩展为何不可用。"}-->
+<h1>扩展</h1>
+<p class="guida">Inkscape 自带 {{estTotale}} 个扩展。其中 {{estOk}} 个以原有的 Python 代码在浏览器中运行，并通过了我们的测试。</p>
+<p>{{#estensioni=dimostrazione}}测试是在编辑器之外的单独页面中进行的。扩展将随编辑器一起提供，目前还不能在本站使用。{{/}}{{#estensioni=disponibile}}你可以在编辑器的“扩展”菜单以及打开、保存对话框中找到它们。第一次使用扩展时，需要下载约 {{mbPython}} MB 的 Python 运行环境。{{/}}</p>
+<h2>测试方法</h2>
+<p>每个扩展都在 Chromium 161 中，通过 Pyodide（可在浏览器中运行的 Python）处理了至少一份测试文档。“通过”是指扩展修改了图稿或生成了有效的文件，且没有报错；这并不表示我们试过每个选项和每种图稿。</p>
+{{#estensioni=disponibile}}<p>以上测试在编辑器之外进行。之后，我们又在编辑器中用同样的文档逐一试用了 {{estEffetti}} 个处理当前图稿的扩展，其中 {{estEffettiOk}} 个顺利完成。</p>
+{{/}}<h2>通过测试的 {{estOk}} 个扩展</h2>
+<p>扩展名称保留 Inkscape 菜单中的英文原文。</p>
+{{{estCategorie}}}
+<h2>其余 {{estAltre}} 个扩展</h2>
+<div class="largo" tabindex="0" role="region" aria-label="未通过测试的扩展">
+<table class="motivi">
+  <thead><tr><th scope="col">原因</th><th scope="col">扩展</th></tr></thead>
+  <tbody>{{{estMotivi}}}</tbody>
+</table>
+</div>
+<h2>其他来源的扩展</h2>
+<p>我们只测试了 Inkscape 自带的扩展。如果扩展会打开自己的 GTK 窗口，则无法运行，因为浏览器中没有相应的 Python GTK 库。</p>

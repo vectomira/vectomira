@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 02:03:20 +0100
+Subject: [PATCH] Use the no-op Boost.Stacktrace backend on Emscripten
+
+---
+ CMakeScripts/DefineDependsandFlags.cmake | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/CMakeScripts/DefineDependsandFlags.cmake b/CMakeScripts/DefineDependsandFlags.cmake
+index d00d1c0..4305c16 100644
+--- a/CMakeScripts/DefineDependsandFlags.cmake
++++ b/CMakeScripts/DefineDependsandFlags.cmake
+@@ -407,6 +407,10 @@ if(WIN32)
+ elseif(APPLE)
+     find_package(Boost 1.19.0 REQUIRED COMPONENTS stacktrace_basic)
+     list(APPEND INKSCAPE_CXX_FLAGS "-D_GNU_SOURCE")
++elseif(EMSCRIPTEN)
++    # No unwinder to feed Boost.Stacktrace: use its header-only no-op backend.
++    find_package(Boost 1.19.0 REQUIRED)
++    add_definitions("-DBOOST_STACKTRACE_USE_NOOP")
+ else()
+     find_package(Boost 1.19.0 REQUIRED)
+     # The package stacktrace_backtrace may not be available on all distros.

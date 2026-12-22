@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 05:49:46 +0100
+Subject: [PATCH] Take translations and additional fonts from the web page on
+ Emscripten
+
+---
+ src/helper/gettext.cpp |  5 +++++
+ src/page-api.cpp       | 27 +++++++++++++++++++++++++++
+ 2 files changed, 32 insertions(+)
+
+diff --git a/src/helper/gettext.cpp b/src/helper/gettext.cpp
+index 31f2c68..69c1055 100644
+--- a/src/helper/gettext.cpp
++++ b/src/helper/gettext.cpp
+@@ -47,6 +47,11 @@ void initialize_gettext() {
+ 
+     bindtextdomain(GETTEXT_PACKAGE, localepath.c_str());
+ 
++#ifdef __EMSCRIPTEN__
++    // GTK has already bound its own domain, to the directory where it was built
++    bindtextdomain("gtk40", localepath.c_str());
++#endif
++
+     // common setup
+     bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8");
+     textdomain(GETTEXT_PACKAGE);
+diff --git a/src/page-api.cpp b/src/page-api.cpp
+index a243cc5..0f37a47 100644
+--- a/src/page-api.cpp
++++ b/src/page-api.cpp
+@@ -17,20 +17,41 @@
+ #include <emscripten/em_js.h>
+ #include <emscripten/emscripten.h>
+ #include <gtk/gtk.h>
++#include <pango/pangocairo.h>
++#include <pango/pangofc-fontmap.h>
+ 
+ #include "document.h"
+ #include "inkscape-application.h"
+ #include "inkgc/gc-core.h"
+ #include "inkgc/gc-safe-point.h"
+ #include "inkscape.h"
++#include "libnrtype/font-factory.h"
+ #include "xml/repr.h"
+ 
+ EM_JS(void, inkscape_page_command_done, (int id, int ok, char const *out, char const *err), {
+     globalThis.inkscapeExtensions.commandDone(id, ok, UTF8ToString(out), UTF8ToString(err));
+ });
+ 
++EM_JS(void, inkscape_page_font_added, (char const *path), {
++    globalThis.inkscapeFontAdded?.(UTF8ToString(path));
++});
++
+ namespace {
+ 
++gboolean add_font(gpointer data)
++{
++    auto const path = std::unique_ptr<std::string>(static_cast<std::string *>(data));
++    FontFactory::get().AddFontFile(path->c_str());
++    // The interface has its own font map, on the same Fontconfig configuration
++    pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(pango_cairo_font_map_get_default()));
++    // FontLister rebuilds its list when this changes
++    if (auto const settings = gtk_settings_get_default()) {
++        g_object_set(settings, "gtk-fontconfig-timestamp", static_cast<guint>(g_get_monotonic_time() / 1000), nullptr);
++    }
++    inkscape_page_font_added(path->c_str());
++    return G_SOURCE_REMOVE;
++}
++
+ struct Request
+ {
+     std::string name;
+@@ -155,6 +176,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE char const *inkscape_page_get_menu()
+     return text.c_str();
+ }
+ 
++/// Makes a font file available to the drawings and to the interface, then calls inkscapeFontAdded(path).
++extern "C" EMSCRIPTEN_KEEPALIVE void inkscape_page_add_font(char const *path)
++{
++    g_idle_add_full(G_PRIORITY_HIGH, add_font, new std::string(path), nullptr);
++}
++
+ /// Memory in use, as JSON. Sizes are in bytes. The collector's heap is part of "malloc" when _INKSCAPE_GC is "disable".
+ extern "C" EMSCRIPTEN_KEEPALIVE char const *inkscape_page_get_memory()
+ {

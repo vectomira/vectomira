@@ -1,0 +1,18 @@
+<!--{"titolo":"浏览器要求：{{nome}}","descrizione":"哪些浏览器可以运行 {{nome}}，以及原因。"}-->
+<h1>浏览器要求</h1>
+<p class="guida">请在配有鼠标和键盘的电脑上，使用 Chrome 或 Edge 137 及以上版本。</p>
+<table>
+  <thead><tr><th scope="col">浏览器</th><th scope="col">支持 JSPI</th><th scope="col">我们是否测试过</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Chrome、Edge 等基于 Chromium 的浏览器</th><td>137 版起</td><td>已用 Chromium 161 测试</td></tr>
+    <tr><th scope="row">Firefox</th><td>153 版起</td><td>尚未测试</td></tr>
+    <tr><th scope="row">Safari</th><td>27 版起</td><td>尚未测试</td></tr>
+  </tbody>
+</table>
+<p>版本号来自 <a href="https://github.com/mdn/browser-compat-data">MDN 浏览器兼容性数据</a>，查阅日期为 2026 年 12 月 22 日。</p>
+<h2>为什么需要较新的浏览器</h2>
+<p>程序用 C 和 C++ 编写，并编译为 WebAssembly。运行时，它需要停下来等待下一次点击或按键。WebAssembly JSPI 让程序可以这样等待，而不会卡住整个页面。如果浏览器不支持这项功能，应用页面会在下载之前告诉你。</p>
+<h2>手机和平板</h2>
+<p>界面按大屏幕、鼠标和键盘设计，尚未适配触摸屏。</p>
+<h2>下载大小</h2>
+<p>{{#editor=anteprima-tecnica}}预览版{{/}}{{#editor=disponibile}}编辑器{{/}}的下载量约为 {{mb}} MB，解压后为 {{mbGrezzi}} MB。浏览器通常会保留一份副本，供下次访问时使用。</p>

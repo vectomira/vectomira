@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<title>GLib main loop nel browser</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; }
+  pre { font: 14px/1.6 ui-monospace, Consolas, monospace; }
+  .ok { color: #0a6b2d } .fail { color: #b00020; font-weight: bold }
+</style>
+<h1>GLib main loop nel browser</h1>
+<p>Fotogrammi (requestAnimationFrame): <span id="raf">0</span></p>
+<pre id="out"></pre>
+<script>
+  // ?prove=abc esegue solo quelle prove; ?build=NOME carica una variante da dist/
+  const params = new URLSearchParams(location.search);
+  globalThis.rafCount = 0;
+  (function frame() {
+    rafCount++;
+    document.getElementById('raf').textContent = rafCount;
+    requestAnimationFrame(frame);
+  })();
+  function line(text, error) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    div.className = text.startsWith('OK') ? 'ok' : (error || text.startsWith('FAIL')) ? 'fail' : '';
+    document.getElementById('out').append(div);
+    (error ? console.error : console.log)(text);
+  }
+  var Module = {
+    arguments: params.has('prove') ? [params.get('prove')] : [],
+    print: (t) => line(t, false),
+    printErr: (t) => line(t, true),
+  };
+  const script = document.createElement('script');
+  script.src = 'dist/' + (params.get('build') || 'glib-mainloop') + '.js';
+  // Parte quando la pagina disegna a regime: i primi fotogrammi dopo il caricamento sono lenti
+  (function wait() {
+    if (rafCount < 20) requestAnimationFrame(wait);
+    else document.body.append(script);
+  })();
+</script>
+</html>

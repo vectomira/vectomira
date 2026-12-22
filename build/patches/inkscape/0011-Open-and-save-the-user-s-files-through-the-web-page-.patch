@@ -1,0 +1,513 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 03:29:42 +0100
+Subject: [PATCH] Open and save the user's files through the web page on
+ Emscripten
+
+In a page Inkscape only sees a virtual file system, which is lost with the
+page. The file dialogs that Inkscape opens now ask the page, which can show
+the file chooser of the browser and copy the files. The page can also open
+files, for example those dropped on it, and ask whether there are unsaved
+changes before it closes.
+
+Preferences are written every ten seconds instead of on exit.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WmmQFrF3doWmpdRKgvgkm1
+---
+ src/inkscape-application.cpp  |   7 ++
+ src/inkscape-main.cpp         |   7 ++
+ src/preferences.cpp           |  10 ++
+ src/preferences.h             |   6 +
+ src/ui/CMakeLists.txt         |   7 ++
+ src/ui/dialog/choose-file.cpp |  32 ++++-
+ src/ui/page-files.cpp         | 229 ++++++++++++++++++++++++++++++++++
+ src/ui/page-files.h           |  51 ++++++++
+ 8 files changed, 348 insertions(+), 1 deletion(-)
+ create mode 100644 src/ui/page-files.cpp
+ create mode 100644 src/ui/page-files.h
+
+diff --git a/src/inkscape-application.cpp b/src/inkscape-application.cpp
+index aeef0e2..04c33b0 100644
+--- a/src/inkscape-application.cpp
++++ b/src/inkscape-application.cpp
+@@ -104,6 +104,9 @@
+ #include "ui/dialog/startup.h"
+ #include "ui/error-reporter.h"
+ #include "ui/interface.h"                 // sp_ui_error_dialog
++#ifdef __EMSCRIPTEN__
++#include "ui/page-files.h"
++#endif
+ #include "ui/tools/shortcuts.h"
+ #include "ui/widget/desktop-widget.h"
+ #include "util/scope_exit.h"
+@@ -981,6 +984,10 @@ void InkscapeApplication::on_startup()
+ 
+     // Add tool based shortcut meta-data
+     init_tool_shortcuts(this);
++
++#ifdef __EMSCRIPTEN__
++    Inkscape::UI::Page::connect(this);
++#endif
+ }
+ 
+ // Open document window with default document or pipe. Either this or on_open() is called.
+diff --git a/src/inkscape-main.cpp b/src/inkscape-main.cpp
+index a27777d..c900b05 100644
+--- a/src/inkscape-main.cpp
++++ b/src/inkscape-main.cpp
+@@ -26,6 +26,9 @@
+ #include "preferences.h"
+ #include "io/resource.h"
+ #include "util/statics.h"
++#ifdef __EMSCRIPTEN__
++#include "ui/page-files.h"
++#endif
+ 
+ static void set_extensions_env()
+ {
+@@ -208,6 +211,10 @@ int main(int argc, char *argv[])
+ 
+     Inkscape::Preferences::get()->save();
+ 
++#ifdef __EMSCRIPTEN__
++    Inkscape::UI::Page::closed();
++#endif
++
+ #ifdef _WIN32
+     // switch back to initial console encoding
+     SetConsoleOutputCP(initial_cp);
+diff --git a/src/preferences.cpp b/src/preferences.cpp
+index 013e84e..da52cc0 100644
+--- a/src/preferences.cpp
++++ b/src/preferences.cpp
+@@ -254,6 +254,14 @@ void Preferences::save()
+         if (!utf8name.empty()) {
+             sp_repr_save_file(_prefs_doc, utf8name.c_str());
+         }
++        _changed = false;
++    }
++}
++
++void Preferences::saveIfChanged()
++{
++    if (_changed) {
++        save();
+     }
+ }
+ 
+@@ -510,6 +518,7 @@ void Preferences::mergeStyle(Glib::ustring const &pref_path, SPCSSAttr *style)
+ void Preferences::remove(Glib::ustring const &pref_path)
+ {
+     cachedEntry.erase(pref_path);
++    _changed = true;
+ 
+     Inkscape::XML::Node *node = _getNode(pref_path, false);
+     if (node && node->parent()) {
+@@ -786,6 +795,7 @@ void Preferences::_setRawValue(Glib::ustring const &path, Glib::ustring const &v
+     // set the attribute
+     Inkscape::XML::Node *node = _getNode(node_key, true);
+     node->setAttribute(attr_key, value);
++    _changed = true;
+ }
+ 
+ // The Entry::isValid* methods check if the preference exists, and then verify if the data would be
+diff --git a/src/preferences.h b/src/preferences.h
+index 90cc905..e7f5031 100644
+--- a/src/preferences.h
++++ b/src/preferences.h
+@@ -355,6 +355,11 @@ public:
+      */
+     void save();
+ 
++    /**
++     * Flush to the file if there are changes since the last time.
++     */
++    void saveIfChanged();
++
+     /**
+      * Deletes the preferences.xml file.
+      */
+@@ -756,6 +761,7 @@ private:
+     XML::Document *_prefs_doc = nullptr; ///< XML document storing all the preferences
+     ErrorReporter *_errorHandler = nullptr; ///< Pointer to object reporting errors.
+     bool _writable = false; ///< Will the preferences be saved at exit?
++    bool _changed = false; ///< Are there changes that are not in the file yet?
+     bool _hasError = false; ///< Indication that some error has occurred;
+     bool _initialized = false; ///< Is this instance fully initialized? Caching should be avoided before.
+     /// Cache for getEntry()
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+index 139c366..b006172 100644
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -656,6 +656,13 @@ target_sources(inkscape_base PRIVATE
+ 	view/svg-view-widget.h
+ )
+ 
++if(EMSCRIPTEN)
++	target_sources(inkscape_base PRIVATE
++		page-files.cpp
++		page-files.h
++	)
++endif()
++
+ if(${WITH_LIBSPELLING})
+ 	target_sources(inkscape_base PRIVATE
+ 		dialog/spellcheck.cpp
+diff --git a/src/ui/dialog/choose-file.cpp b/src/ui/dialog/choose-file.cpp
+index 24d72ea..3e48f00 100644
+--- a/src/ui/dialog/choose-file.cpp
++++ b/src/ui/dialog/choose-file.cpp
+@@ -11,6 +11,9 @@
+ 
+ #include "choose-file-utils.h"
+ #include "preferences.h"
++#ifdef __EMSCRIPTEN__
++#include "ui/page-files.h"
++#endif
+ 
+ namespace Inkscape {
+ 
+@@ -94,6 +97,16 @@ Glib::RefPtr<Gio::File> choose_file_save(Glib::ustring const &title, Gtk::Window
+         current_folder = Glib::get_home_dir();
+     }
+ 
++#ifdef __EMSCRIPTEN__
++    if (auto const files = UI::Page::choose_save(title, filters_model, file_name)) {
++        if (files->empty()) {
++            return {};
++        }
++        current_folder = files->front()->get_parent()->get_path();
++        return files->front();
++    }
++#endif
++
+     auto const file_dialog = create_file_dialog(title, _("Save"));
+ 
+     if (filters_model) {
+@@ -148,6 +161,16 @@ Glib::RefPtr<Gio::File> choose_file_open(Glib::ustring const &title, Gtk::Window
+         current_folder = Glib::get_home_dir();
+     }
+ 
++#ifdef __EMSCRIPTEN__
++    if (auto const files = UI::Page::choose_open(title, filters_model, false, true)) {
++        if (files->empty()) {
++            return {};
++        }
++        current_folder = files->front()->get_parent()->get_path();
++        return files->front();
++    }
++#endif
++
+     auto const file_dialog = create_file_dialog(title, accept.empty() ? _("Open") : accept);
+ 
+     if (filters_model) {
+@@ -203,8 +226,15 @@ std::vector<Glib::RefPtr<Gio::File>> choose_file_open_images(Glib::ustring const
+                                                              std::string const &pref_path,
+                                                              Glib::ustring const &accept)
+ {
+-    auto const file_dialog = create_file_dialog(title, accept);
+     auto filter_model = Inkscape::UI::Dialog::create_open_filters();
++
++#ifdef __EMSCRIPTEN__
++    if (auto const files = UI::Page::choose_open(title, filter_model, true, pref_path != "/dialog/open/path")) {
++        return *files;
++    }
++#endif
++
++    auto const file_dialog = create_file_dialog(title, accept);
+     set_filters(*file_dialog, filter_model);
+ 
+     std::string current_folder;
+diff --git a/src/ui/page-files.cpp b/src/ui/page-files.cpp
+new file mode 100644
+index 0000000..c6af858
+--- /dev/null
++++ b/src/ui/page-files.cpp
+@@ -0,0 +1,229 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/** @file
++ * The user's files when Inkscape runs inside a web page. See page-files.h.
++ */
++#include "page-files.h"
++
++#include <map>
++
++#include <emscripten/emscripten.h>
++#include <glibmm/main.h>
++
++#include "document.h"
++#include "file.h"
++#include "inkscape-application.h"
++#include "preferences.h"
++
++EM_JS_DEPS(inkscape_page_files, "$UTF8ToString,$stringToNewUTF8");
++
++EM_JS(int, inkscape_page_js_choose, (int request, char const *method, char const *options), {
++    const choose = globalThis.inkscapePage?.[UTF8ToString(method)];
++    if (!choose) {
++        return 0;
++    }
++    const answer = (paths) => _inkscape_page_files_chosen(request, stringToNewUTF8(paths.join("\n")));
++    // Never answers before this function returns
++    Promise.resolve(JSON.parse(UTF8ToString(options))).then(choose).then(
++        (paths) => answer(paths || []),
++        (error) => { console.error(error); answer([]); });
++    return 1;
++})
++
++EM_JS(void, inkscape_page_js_connect, (), {
++    const page = globalThis.inkscapePage;
++    if (!page) {
++        return;
++    }
++    page.open = (path, isImport) => _inkscape_page_open(stringToNewUTF8(path), isImport ? 1 : 0);
++    page.hasChanges = () => _inkscape_page_has_changes() != 0;
++    page.saveState = () => _inkscape_page_save_state();
++    page.ready?.();
++})
++
++EM_JS(void, inkscape_page_js_closed, (), {
++    globalThis.inkscapePage?.closed?.();
++})
++
++namespace Inkscape::UI::Page {
++namespace {
++
++InkscapeApplication *application = nullptr;
++
++/// Answers of the page, by request.
++std::map<int, std::vector<std::string>> answers;
++
++std::vector<std::string> split_lines(char const *text)
++{
++    std::vector<std::string> lines;
++    for (std::string_view rest = text; !rest.empty();) {
++        auto const end = rest.find('\n');
++        lines.emplace_back(rest.substr(0, end));
++        rest = end == rest.npos ? std::string_view{} : rest.substr(end + 1);
++    }
++    return lines;
++}
++
++std::string json(std::string_view text)
++{
++    std::string result = "\"";
++    for (unsigned char c : text) {
++        if (c == '"' || c == '\\') {
++            result += '\\';
++            result += c;
++        } else if (c < 0x20) {
++            char buffer[8];
++            g_snprintf(buffer, sizeof buffer, "\\u%04x", c);
++            result += buffer;
++        } else {
++            result += c;
++        }
++    }
++    return result + '"';
++}
++
++std::string json(Filters const &filters)
++{
++    std::string result = "[";
++    for (guint i = 0; filters && i < filters->get_n_items(); ++i) {
++        // GtkFileFilter has no getters, but its serialisation is documented: (sa(us)), where the
++        // number is 0 for a pattern and 1 for a mime type.
++        auto const variant = gtk_file_filter_to_gvariant(filters->get_item(i)->gobj());
++        g_variant_ref_sink(variant);
++        char const *name = nullptr;
++        GVariantIter *rules = nullptr;
++        g_variant_get(variant, "(&sa(us))", &name, &rules);
++
++        result += std::string(i ? "," : "") + "{\"name\":" + json(name) + ",\"patterns\":[";
++        guint32 type = 0;
++        char const *value = nullptr;
++        bool first = true;
++        while (g_variant_iter_next(rules, "(u&s)", &type, &value)) {
++            result += std::string(first ? "" : ",") + json(value);
++            first = false;
++        }
++        result += "]}";
++
++        g_variant_iter_free(rules);
++        g_variant_unref(variant);
++    }
++    return result + "]";
++}
++
++std::optional<Files> choose(char const *method, std::string const &options)
++{
++    static int last_request = 0;
++    int const request = ++last_request;
++
++    if (!inkscape_page_js_choose(request, method, options.c_str())) {
++        return {};
++    }
++
++    auto const main_context = Glib::MainContext::get_default();
++    while (!answers.contains(request)) {
++        main_context->iteration(true);
++    }
++
++    Files files;
++    auto const answer = answers.extract(request);
++    for (auto const &path : answer.mapped()) {
++        files.push_back(Gio::File::create_for_path(path));
++    }
++    return files;
++}
++
++} // namespace
++
++std::optional<Files> choose_open(Glib::ustring const &title, Filters const &filters, bool multiple, bool import)
++{
++    return choose("chooseOpen", "{\"title\":" + json(title.raw()) + ",\"filters\":" + json(filters) +
++                                    ",\"multiple\":" + (multiple ? "true" : "false") +
++                                    ",\"import\":" + (import ? "true" : "false") + "}");
++}
++
++std::optional<Files> choose_save(Glib::ustring const &title, Filters const &filters, std::string const &name)
++{
++    return choose("chooseSave", "{\"title\":" + json(title.raw()) + ",\"filters\":" + json(filters) +
++                                    ",\"name\":" + json(name) + "}");
++}
++
++void connect(InkscapeApplication *app)
++{
++    application = app;
++
++    // Usually written on exit, but a web page is just gone.
++    Glib::signal_timeout().connect_seconds([] {
++        Preferences::get()->saveIfChanged();
++        return true;
++    }, 10);
++
++    inkscape_page_js_connect();
++}
++
++void closed()
++{
++    application = nullptr;
++    inkscape_page_js_closed();
++}
++
++} // namespace Inkscape::UI::Page
++
++// Called by the page, possibly while the main loop is suspended: these only look or queue.
++
++extern "C" {
++
++EMSCRIPTEN_KEEPALIVE void inkscape_page_files_chosen(int request, char *paths)
++{
++    using namespace Inkscape::UI::Page;
++    answers.emplace(request, split_lines(paths));
++    free(paths);
++    g_main_context_wakeup(nullptr);
++}
++
++EMSCRIPTEN_KEEPALIVE void inkscape_page_open(char *path, int import)
++{
++    std::string const filename = path;
++    free(path);
++
++    Glib::signal_idle().connect_once([=] {
++        using Inkscape::UI::Page::application;
++        if (!application) {
++            return;
++        }
++        if (auto const document = application->get_active_document(); import && document) {
++            file_import(document, filename, nullptr);
++        } else {
++            application->create_window(Gio::File::create_for_path(filename));
++        }
++    });
++}
++
++EMSCRIPTEN_KEEPALIVE int inkscape_page_has_changes()
++{
++    using Inkscape::UI::Page::application;
++    if (application) {
++        for (auto const document : application->get_documents()) {
++            if (document->isModifiedSinceSave()) {
++                return 1;
++            }
++        }
++    }
++    return 0;
++}
++
++EMSCRIPTEN_KEEPALIVE void inkscape_page_save_state()
++{
++    Glib::signal_idle().connect_once([] { Inkscape::Preferences::get()->saveIfChanged(); });
++}
++
++} // extern "C"
++
++/*
++  Local Variables:
++  mode:c++
++  c-file-style:"stroustrup"
++  c-file-offsets:((innamespace . 0)(inline-open . 0)(case-label . +))
++  indent-tabs-mode:nil
++  fill-column:99
++  End:
++*/
++// vim:filetype=cpp:expandtab:shiftwidth=4:tabstop=8:softtabstop=4:fileencoding=utf-8:textwidth=99:
+diff --git a/src/ui/page-files.h b/src/ui/page-files.h
+new file mode 100644
+index 0000000..75fca06
+--- /dev/null
++++ b/src/ui/page-files.h
+@@ -0,0 +1,51 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/** @file
++ * The user's files when Inkscape runs inside a web page.
++ *
++ * Inkscape only sees the virtual file system of the page. Files get there, and back to the device of the
++ * user, through the page (JavaScript), which provides globalThis.inkscapePage:
++ *
++ *   chooseOpen({title, filters, multiple, import})  lets the user pick files, copies them to the virtual
++ *                    file system and returns (a promise of) their paths. No paths: cancelled.
++ *   chooseSave({title, name, filters})  the same for one path to write to. The page has already asked
++ *                    whether an existing file may be replaced.
++ *   ready()          optional: Inkscape has started.
++ *   closed()         optional: Inkscape has quit.
++ *
++ * filters is an array of {name, patterns}, for example {name: "SVG (.svg)", patterns: ["*.svg"]}.
++ * Without the first two, the GTK file dialog shows the virtual file system.
++ *
++ * Inkscape adds these, which may be called from any event handler:
++ *   open(path, import)  opens a file, or imports it into the current document.
++ *   hasChanges()     true if a document has unsaved changes.
++ *   saveState()      writes the preferences to the virtual file system.
++ */
++#ifndef INKSCAPE_UI_PAGE_FILES_H
++#define INKSCAPE_UI_PAGE_FILES_H
++
++#include <optional>
++#include <string>
++#include <vector>
++
++#include <giomm/file.h>
++#include <giomm/liststore.h>
++#include <gtkmm/filefilter.h>
++
++class InkscapeApplication;
++
++namespace Inkscape::UI::Page {
++
++using Files = std::vector<Glib::RefPtr<Gio::File>>;
++using Filters = Glib::RefPtr<Gio::ListStore<Gtk::FileFilter>>;
++
++/// Run main loop until the user has chosen. Empty optional: the page has no file chooser.
++std::optional<Files> choose_open(Glib::ustring const &title, Filters const &filters, bool multiple, bool import);
++std::optional<Files> choose_save(Glib::ustring const &title, Filters const &filters, std::string const &name);
++
++/// Add the functions above to globalThis.inkscapePage.
++void connect(InkscapeApplication *app);
++void closed();
++
++} // namespace Inkscape::UI::Page
++
++#endif // INKSCAPE_UI_PAGE_FILES_H

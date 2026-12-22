@@ -1,0 +1,80 @@
+<!--{"titolo":"{{nome}}：{{#editor=anteprima-tecnica}}开发中的浏览器矢量图形编辑器{{/}}{{#editor=disponibile}}在浏览器中使用的完整矢量图形编辑器{{/}}","descrizione":"{{#editor=anteprima-tecnica}}{{nome}} 基于 Inkscape，目标是让完整的矢量图形编辑器连同扩展一起在浏览器中运行，并提供可选的 AI 助手。目前为技术预览版。{{/}}{{#editor=disponibile}}{{nome}} 是基于 Inkscape 的完整矢量图形编辑器，直接在浏览器中运行。免费使用，无需安装，作品保留在你的设备上。{{/}}"}-->
+<section class="campo">
+  <div class="apertura">
+    <h1>{{#editor=anteprima-tecnica}}把完整的<wbr>矢量编辑器<wbr>搬进浏览器{{/}}{{#editor=disponibile}}完整的<wbr>矢量编辑器，<wbr>就在浏览器里{{/}}</h1>
+    <p>{{#editor=anteprima-tecnica}}{{nome}} 基于自由软件 Inkscape™ 开发。我们正在把整个程序连同扩展一起搬到网页上，并打造一个懂得使用它的助手。{{/}}{{#editor=disponibile}}{{nome}} 基于自由软件 Inkscape™ 开发，完整的界面直接在浏览器中运行。无需安装，作品始终留在你自己的设备上。{{/}}</p>
+    <p class="azioni-apertura"><a class="bottone" href="/zh/app/">{{t:apri}}</a> <a href="/zh/extensions/">查看扩展</a></p>
+    {{#editor=anteprima-tecnica}}<p class="sotto">编辑器尚未完成。目前的预览版打开的是 {{app}}。需下载约 {{mb}} MB，并使用<a href="/zh/browsers/">较新版本的 Chrome 或 Edge</a>。</p>{{/}}{{#editor=disponibile}}<p class="sotto">首次访问需下载约 {{mb}} MB，请在电脑上使用<a href="/zh/browsers/">较新版本的 Chrome 或 Edge</a>。</p>{{/}}
+    <p class="sotto">{{nome}} 是独立项目，与 Inkscape Project 没有隶属关系，也未获其认可或背书。</p>
+  </div>
+  <figure class="tavola" id="tavola" data-nodo="节点 {n}，可用方向键移动" data-file="bird.svg">
+    <svg viewBox="40 60 620 400" role="group" aria-label="用一条矢量路径画成的小鸟，节点可以编辑"><path class="forma" d="{{uccello}}"/><path class="ala" d="{{ala}}"/><circle class="occhio" cx="176" cy="160" r="8"/><g class="maniglie"></g></svg>
+    <figcaption>
+      <p>这只小鸟是一条 SVG 路径，拖动节点就能改变它的形状。</p>
+      <p class="comandi"><button type="button" data-azione="salva">保存为 SVG</button><button type="button" data-azione="ripristina">恢复原状</button></p>
+      <code id="codice" aria-hidden="true">{{uccello}}</code>
+    </figcaption>
+  </figure>
+</section>
+<section class="riga" id="editor">
+  <h2>完整的程序，<wbr>不是仿制品</h2>
+  <div>
+    <p>{{#editor=anteprima-tecnica}}我们没有另写一个外观相似的精简编辑器，而是把 Inkscape 自身的代码编译到网页上。第一个版本计划包含以下内容。{{/}}{{#editor=disponibile}}这就是 Inkscape 自身的代码，经过修改并编译到网页上运行。用过桌面版的人，会发现一切都在熟悉的位置。{{/}}</p>
+    <dl class="voci">
+      <div><dt>完整的界面</dt><dd>同样的菜单、工具栏、对话框和快捷键：路径与节点、形状、文字、图层、渐变。</dd></div>
+      <div><dt>文件留在自己手里</dt><dd>以 SVG 为原生格式。浏览器从你的设备打开文件，再存回设备，中间不会上传。</dd></div>
+      <div><dt>无需安装</dt><dd>程序随网页一起下载，没有安装包，也不必注册账号。</dd></div>
+      <div><dt>第一个版本暂缺</dt><dd>导入 PDF 和 CorelDRAW 文件，以及拼写检查。</dd></div>
+    </dl>
+  </div>
+</section>
+<section class="fascia" id="estensioni">
+  <div class="fascia-testo">
+    <h2>一只小鸟，<wbr>八个扩展</h2>
+    <p>我们在浏览器中用 Inkscape 自带的 Python 扩展处理了上面这只小鸟。下面每张图都是扩展直接输出的结果，未经修饰。</p>
+  </div>
+  <ul class="esempi">{{{esempi}}}</ul>
+  <div class="fascia-testo">
+    <p class="conto">自带的 {{estTotale}} 个扩展中，<strong>{{estOk}} 个</strong>通过了我们的浏览器测试。</p>
+    <p>{{#estensioni=dimostrazione}}测试是在单独的页面中进行的，扩展将随编辑器一起提供。{{/}}{{#estensioni=disponibile}}它们就在编辑器的“扩展”菜单中。第一次使用扩展时，需要下载约 {{mbPython}} MB 的 Python 运行环境。{{/}}<a href="/zh/extensions/">查看哪些可用，以及其余扩展为何不可用</a></p>
+  </div>
+</section>
+<section class="riga" id="assistente">
+  <h2>懂得使用工具的<wbr>助手</h2>
+  <div>
+    <p>{{#assistente=in-arrivo}}以后你只需说明想改什么，助手就会用编辑器的工具和扩展来完成。得到的仍是一幅普通的图稿，可以继续编辑。这项功能目前尚未开放。{{/}}{{#assistente=disponibile}}说明你想改什么，助手就会用编辑器的工具和扩展来完成。得到的仍是一幅普通的图稿，可以继续编辑。{{/}}</p>
+    <ul class="richieste">
+      <li>把这张海报里的红色都换成我们的品牌蓝。</li>
+      <li>把这个标签排满一张 A4 纸，能放多少放多少。</li>
+      <li>在右下角放一个指向我们网址的二维码。</li>
+    </ul>
+    <p><a href="/zh/assistant/">助手如何工作，会发送哪些内容</a></p>
+  </div>
+</section>
+<section class="riga">
+  <h2>编辑器免费，<wbr>助手收费</h2>
+  <div>
+    <p>编辑器和扩展完全免费，没有试用期，也没有需要付费解锁的功能。助手是另外收费的可选服务，因为每次请求都要在服务器上运行，会产生费用。<a href="/zh/pricing/">查看价格</a></p>
+  </div>
+</section>
+<section class="riga" id="stato">
+  <h2>目前的进展</h2>
+  <div>
+    <table>
+      <thead><tr><th scope="col">组成部分</th><th scope="col">状态</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">GTK 4：负责绘制编辑器窗口和菜单的界面工具库</th><td>已能在浏览器中运行</td></tr>
+        <tr><th scope="row">编辑器</th><td>{{t:stato:editor}}</td></tr>
+        <tr><th scope="row">Inkscape 的 Python 扩展</th><td>{{t:stato:estensioni}}</td></tr>
+        <tr><th scope="row">助手</th><td>{{t:stato:assistente}}</td></tr>
+      </tbody>
+    </table>
+    {{#editor=anteprima-tecnica}}<p>目前没有发布日期。只有在新的部分真正跑起来之后，我们才会更新这张表。</p>{{/}}
+  </div>
+</section>
+<section class="riga">
+  <h2>自由软件，<wbr>源代码开放</h2>
+  <div>
+    <p>{{#editor=anteprima-tecnica}}Inkscape 整体适用 GNU GPL 第 3 版或更高版本，{{nome}} 也将以同样的条款发布。{{/}}{{#editor=disponibile}}与 Inkscape 整体一样，{{nome}} 以 GNU GPL 第 3 版或更高版本发布。{{/}}无论出于何种目的，你都可以使用、研究、修改和分享它。<a href="/zh/licenses/">获取源代码与许可证</a></p>
+  </div>
+</section>

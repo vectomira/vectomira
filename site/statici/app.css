@@ -1,0 +1,47 @@
+/* Le coordinate di Broadway sono quelle della pagina: niente margini ne' scorrimento */
+body { overflow: hidden; }
+#gtk-loading { height: 100vh; height: 100dvh; overflow: auto; display: grid; place-items: center; padding: 1.5rem; }
+.carico { width: min(32rem, 100%); display: grid; gap: .9rem; }
+.carico h1 { font-size: 1.875rem; }
+.carico h1:lang(zh) { word-break: normal; }
+.tratto { width: 62%; height: auto; margin-bottom: .75rem; }
+.tratto path { fill: none; stroke-width: 7; stroke-linecap: round; }
+.traccia { stroke: var(--linea); }
+.fatto { stroke: var(--forma); transition: stroke-dashoffset .2s linear; }
+.errore .tratto, .errore progress, .errore .quanto { display: none; }
+progress { width: 100%; height: 8px; appearance: none; border: 0; border-radius: 4px; background: var(--linea); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--linea); }
+progress::-webkit-progress-value { background: var(--forma); }
+progress::-moz-progress-bar { background: var(--forma); }
+.quanto { font-variant-numeric: tabular-nums; color: var(--tenue); }
+.azioni { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
+.azioni button { background: var(--bottone); color: var(--su-bottone); border: 0; border-radius: 6px; padding: .7rem 1.4rem; font-weight: 600; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8125rem; max-height: 12rem; overflow: auto; }
+dialog { max-width: 32rem; border: 0; border-radius: 10px; padding: 1.75rem; background: var(--carta); color: var(--inchiostro); }
+dialog::backdrop { background: rgb(16 18 42 / .6); }
+dialog h1 { font-size: 1.5rem; margin-bottom: .75rem; }
+dialog .azioni { margin-top: 1.25rem; }
+@media (prefers-reduced-motion: reduce) { .fatto { transition: none; } }
+
+/* Barra e pannello a destra: "fixed", quindi fuori dalle coordinate di Broadway. Colori fissi: stanno accanto a GTK, che e' chiaro */
+#lato { --barra-lato: 40px; position: fixed; inset: 0 0 0 auto; z-index: 100000; display: flex; color-scheme: light; background: #f6f5f4; color: #17193a; font-size: .9375rem; line-height: 1.5; }
+#lato a { color: #2438d6; }
+#lato :focus-visible { outline-color: #c4104f; outline-offset: 1px; }
+#barra-lato { width: var(--barra-lato); display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 6px 0; border-left: 1px solid #cdc7c2; }
+#lato button:has(svg) { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 5px; background: none; color: inherit; }
+#lato button:has(svg):hover { background: #dfdcd8; }
+#apri-assistente[aria-expanded="true"] { background: #17193a !important; color: #fff !important; }
+#lato button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#pannello { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); border-left: 1px solid #cdc7c2; background: #fff; }
+#pannello header { display: flex; justify-content: space-between; align-items: center; padding: .5rem .6rem .5rem 1rem; border-bottom: 1px solid #e3e0dc; }
+#pannello h2 { font-size: 1.0625rem; }
+#assistente { overflow: auto; padding: 1rem; display: grid; gap: .75rem; align-content: start; }
+#bordo { position: absolute; inset: 0 auto 0 -5px; width: 10px; cursor: col-resize; touch-action: none; }
+#bordo:hover, #bordo:focus-visible { background: rgb(36 56 214 / .25); }
+#info { color-scheme: light; background: #fff; color: #17193a; }
+#info[open] { display: grid; gap: .8rem; }
+#info h2 { font-size: 1.375rem; }
+#info ul { margin: 0; padding-left: 1.1em; }
+#info .nota { color: #4d5070; font-size: .875rem; }
+#info .azioni { margin: 0; }
+#info .azioni button { background: #17193a; color: #fff; }

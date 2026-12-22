@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<title>Cairo e Pango su canvas</title>
+<style>
+  body { margin: 16px; background: #ddd; }
+  canvas { display: block; }
+</style>
+<canvas id="canvas"></canvas>
+<script>
+  // ?build=NOME carica una variante da dist/
+  var Module = { print: (t) => console.log(t), printErr: (t) => console.error(t) };
+  const script = document.createElement('script');
+  script.src = 'dist/' + (new URLSearchParams(location.search).get('build') || 'cairo-pango') + '.js';
+  document.body.append(script);
+</script>
+</html>

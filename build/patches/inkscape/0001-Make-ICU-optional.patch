@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 02:03:20 +0100
+Subject: [PATCH] Make ICU optional
+
+ICU is only used by get_unicode_name(), which feeds the character names of
+the glyph browser. Without it the names (and the search by name) are empty.
+---
+ CMakeLists.txt                           | 2 ++
+ CMakeScripts/DefineDependsandFlags.cmake | 7 +++++--
+ src/util/unicode.cpp                     | 4 ++++
+ 3 files changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1031b43..6acd2a9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -104,6 +104,7 @@ option(WITH_LIBVISIO "Compile with support of libvisio for Microsoft Visio Diagr
+ option(WITH_LIBWPG "Compile with support of libwpg for WordPerfect Graphics" ON)
+ option(WITH_LIBSPELLING "Compile with support of libspelling" ON)
+ option(WITH_GSOURCEVIEW "Compile with support of gsourceview (text syntax coloring)" ON)
++option(WITH_ICU "Compile with ICU, used only for Unicode character names in the glyph browser" ON)
+ option(WITH_NLS "Compile with Native Language Support (using gettext)" ON)
+ option(WITH_JEMALLOC "Compile with JEMALLOC support" OFF)
+ option(WITH_ASAN "Compile with Clang's AddressSanitizer (for debugging purposes)" OFF)
+@@ -271,6 +272,7 @@ message("WITH_GRAPHICS_MAGICK:        ${WITH_GRAPHICS_MAGICK}")
+ message("WITH_LIBCDR:                 ${WITH_LIBCDR}")
+ message("WITH_LIBVISIO:               ${WITH_LIBVISIO}")
+ message("WITH_LIBWPG:                 ${WITH_LIBWPG}")
++message("WITH_ICU:                    ${WITH_ICU}")
+ message("WITH_NLS:                    ${WITH_NLS}")
+ message("WITH_JEMALLOC:               ${WITH_JEMALLOC}")
+ message("WITH_ASAN:                   ${WITH_ASAN}")
+diff --git a/CMakeScripts/DefineDependsandFlags.cmake b/CMakeScripts/DefineDependsandFlags.cmake
+index e37b191..d00d1c0 100644
+--- a/CMakeScripts/DefineDependsandFlags.cmake
++++ b/CMakeScripts/DefineDependsandFlags.cmake
+@@ -149,8 +149,11 @@ if(WITH_JEMALLOC)
+     endif()
+ endif()
+ 
+-pkg_search_module(ICU_UC REQUIRED IMPORTED_TARGET icu-uc)
+-list(APPEND INKSCAPE_LIBS PkgConfig::ICU_UC)
++if(WITH_ICU)
++    pkg_search_module(ICU_UC REQUIRED IMPORTED_TARGET icu-uc)
++    list(APPEND INKSCAPE_LIBS PkgConfig::ICU_UC)
++    add_definitions(-DWITH_ICU)
++endif()
+ 
+ find_package(Iconv REQUIRED)
+ list(APPEND INKSCAPE_LIBS Iconv::Iconv)
+diff --git a/src/util/unicode.cpp b/src/util/unicode.cpp
+index 57a2020..40b1d00 100644
+--- a/src/util/unicode.cpp
++++ b/src/util/unicode.cpp
+@@ -6,7 +6,9 @@
+ #include "unicode.h"
+ 
+ #include <charconv>
++#ifdef WITH_ICU
+ #include <unicode/uchar.h>
++#endif
+ #include <giomm/file.h>
+ #include <glibmm/i18n.h>
+ #include <glibmm/regex.h>
+@@ -191,12 +193,14 @@ const std::vector<UnicodeRange>& get_unicode_ranges() {
+ }
+ 
+ std::string get_unicode_name(std::uint32_t unicode) {
++#ifdef WITH_ICU
+     UErrorCode status = U_ZERO_ERROR;
+     char buffer[1024];
+     auto length = u_charName(unicode, U_EXTENDED_CHAR_NAME, buffer, sizeof(buffer), &status);
+     if (U_SUCCESS(status)) {
+         return std::string(buffer, length);
+     }
++#endif
+     return {};
+ }
+ 

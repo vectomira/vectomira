@@ -1,0 +1,255 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 04:21:07 +0100
+Subject: [PATCH] Let the page run actions and read the document on Emscripten
+
+Exported functions to activate an action, read the open document and the menu,
+and run actions on another file. The last one serves the extensions that call
+the inkscape program.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WmmQFrF3doWmpdRKgvgkm1
+---
+ src/CMakeLists.txt           |   1 +
+ src/inkscape-application.cpp |  36 ++++++++
+ src/inkscape-application.h   |   5 ++
+ src/page-api.cpp             | 155 +++++++++++++++++++++++++++++++++++
+ 4 files changed, 197 insertions(+)
+ create mode 100644 src/page-api.cpp
+
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 4748924..632d0c2 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -46,6 +46,7 @@ target_sources(inkscape_base PRIVATE
+   object-colors.cpp
+   object-hierarchy.cpp
+   object-snapper.cpp
++  page-api.cpp
+   page-manager.cpp
+   path-chemistry.cpp
+   path-prefix.cpp
+diff --git a/src/inkscape-application.cpp b/src/inkscape-application.cpp
+index 1c0b00e..714d974 100644
+--- a/src/inkscape-application.cpp
++++ b/src/inkscape-application.cpp
+@@ -1904,6 +1904,42 @@ int InkscapeApplication::get_number_of_desktops() const {
+     return 0;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++bool InkscapeApplication::run_actions_on_file(std::string const &path, Glib::ustring const &actions)
++{
++    auto const document = ink_file_open(Gio::File::create_for_path(path)).first;
++    if (!document) {
++        return false;
++    }
++    document->ensureUpToDate(); // Or queries don't work!
++
++    // Actions read these; put them back whatever happens
++    auto const restore = [this, document = _active_document, selection = _active_selection, desktop = _active_desktop,
++                          window = _active_window, file_export = _file_export] {
++        _active_document = document;
++        _active_selection = selection;
++        _active_desktop = desktop;
++        _active_window = window;
++        _file_export = file_export;
++    };
++    _active_document = document.get();
++    _active_selection = document->getSelection();
++    _active_desktop = nullptr;
++    _active_window = nullptr;
++    _file_export = InkFileExportCmd();
++    try {
++        action_vector_t parsed;
++        parse_actions(actions, parsed);
++        activate_any_actions(parsed, _gio_application, nullptr, document.get());
++    } catch (...) {
++        restore();
++        throw;
++    }
++    restore();
++    return true;
++}
++#endif
++
+ /**
+  * Adds effect to Gio::Actions
+  *
+diff --git a/src/inkscape-application.h b/src/inkscape-application.h
+index f4e69f0..52d4e35 100644
+--- a/src/inkscape-application.h
++++ b/src/inkscape-application.h
+@@ -130,6 +130,11 @@ public:
+ 
+     int get_number_of_desktops() const;
+ 
++#ifdef __EMSCRIPTEN__
++    /// What a second Inkscape process would do with a file and --actions, without touching the open documents.
++    bool run_actions_on_file(std::string const &path, Glib::ustring const &actions);
++#endif
++
+ protected:
+     Glib::RefPtr<Gio::Application> _gio_application;
+ 
+diff --git a/src/page-api.cpp b/src/page-api.cpp
+new file mode 100644
+index 0000000..3be24ab
+--- /dev/null
++++ b/src/page-api.cpp
+@@ -0,0 +1,155 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/** @file
++ * @brief Functions that a web page hosting Inkscape can call (Emscripten only).
++ *
++ * Only main() can suspend, so nothing here may run an action directly: actions are queued for the main loop.
++ * The linker keeps these functions if they are listed in -sEXPORTED_FUNCTIONS.
++ */
++#ifdef __EMSCRIPTEN__
++
++#include <cstdio>
++#include <cstdlib>
++#include <iostream>
++#include <memory>
++#include <sstream>
++#include <string>
++#include <emscripten/em_js.h>
++#include <emscripten/emscripten.h>
++#include <gtk/gtk.h>
++
++#include "document.h"
++#include "inkscape-application.h"
++#include "inkscape.h"
++#include "xml/repr.h"
++
++EM_JS(void, inkscape_page_command_done, (int id, int ok, char const *out, char const *err), {
++    globalThis.inkscapeExtensions.commandDone(id, ok, UTF8ToString(out), UTF8ToString(err));
++});
++
++namespace {
++
++struct Request
++{
++    std::string name;
++    std::string parameter;
++};
++
++gboolean activate(gpointer data)
++{
++    auto const request = std::unique_ptr<Request>(static_cast<Request *>(data));
++    GVariant *parameter = nullptr;
++    if (!request->parameter.empty()) {
++        GError *error = nullptr;
++        parameter = g_variant_parse(nullptr, request->parameter.c_str(), nullptr, nullptr, &error);
++        if (!parameter) {
++            g_warning("Action '%s': %s", request->name.c_str(), error->message);
++            g_error_free(error);
++            return G_SOURCE_REMOVE;
++        }
++    }
++    auto const app = GTK_APPLICATION(g_application_get_default());
++    auto const window = gtk_application_get_active_window(app);
++    if (!window || !gtk_widget_activate_action_variant(GTK_WIDGET(window), request->name.c_str(), parameter)) {
++        g_warning("Action '%s' not found or disabled", request->name.c_str());
++    }
++    return G_SOURCE_REMOVE;
++}
++
++/// Appends one line per item: "Menu/Submenu/Label<TAB>action<TAB>1 or 0 if disabled".
++void list_menu(GMenuModel *menu, std::string const &path, GActionGroup *actions, std::string &out)
++{
++    for (int i = 0; i < g_menu_model_get_n_items(menu); i++) {
++        char *label = nullptr, *action = nullptr;
++        g_menu_model_get_item_attribute(menu, i, G_MENU_ATTRIBUTE_LABEL, "s", &label);
++        g_menu_model_get_item_attribute(menu, i, G_MENU_ATTRIBUTE_ACTION, "s", &action);
++        auto const here = label ? path + "/" + label : path;
++        if (action) {
++            bool const known = g_str_has_prefix(action, "app.");
++            out += here + "\t" + action + "\t"
++                   + (!known || g_action_group_get_action_enabled(actions, action + 4) ? "1" : "0") + "\n";
++        }
++        for (auto const link : {G_MENU_LINK_SECTION, G_MENU_LINK_SUBMENU}) {
++            if (auto const child = g_menu_model_get_item_link(menu, i, link)) {
++                list_menu(child, here, actions, out);
++                g_object_unref(child);
++            }
++        }
++        g_free(label);
++        g_free(action);
++    }
++}
++
++struct Command
++{
++    int id;
++    std::string path;
++    std::string actions;
++};
++
++gboolean run_command(gpointer data)
++{
++    auto const command = std::unique_ptr<Command>(static_cast<Command *>(data));
++    std::ostringstream out, err;
++    auto const old_out = std::cout.rdbuf(out.rdbuf());
++    auto const old_err = std::cerr.rdbuf(err.rdbuf());
++    bool ok = false;
++    try {
++        ok = InkscapeApplication::instance()->run_actions_on_file(command->path, command->actions);
++    } catch (std::exception const &e) {
++        err << e.what() << std::endl;
++    }
++    std::cout.rdbuf(old_out);
++    std::cerr.rdbuf(old_err);
++    inkscape_page_command_done(command->id, ok, out.str().c_str(), err.str().c_str());
++    return G_SOURCE_REMOVE;
++}
++
++} // namespace
++
++/**
++ * What "inkscape --actions=ACTIONS PATH" would do, for extensions that call Inkscape while they run.
++ * The answer goes to inkscapeExtensions.commandDone(id, ok, stdout, stderr).
++ */
++extern "C" EMSCRIPTEN_KEEPALIVE void inkscape_page_run_command(int id, char const *path, char const *actions)
++{
++    g_idle_add_full(G_PRIORITY_DEFAULT, run_command, new Command{id, path, actions}, nullptr);
++}
++
++/// Activates "app.NAME", "win.NAME" or "doc.NAME". parameter is in GVariant text format, or "" for none.
++extern "C" EMSCRIPTEN_KEEPALIVE void inkscape_page_activate_action(char const *name, char const *parameter)
++{
++    g_idle_add(activate, new Request{name, parameter});
++}
++
++/// The active document as SVG text, or "" if there is none. Valid until the next call.
++extern "C" EMSCRIPTEN_KEEPALIVE char const *inkscape_page_get_document()
++{
++    static std::string svg;
++    svg.clear();
++    if (Inkscape::Application::exists()) {
++        if (auto const document = SP_ACTIVE_DOCUMENT) {
++            char *data = nullptr;
++            size_t size = 0;
++            auto const stream = open_memstream(&data, &size);
++            sp_repr_save_stream(document->getReprDoc(), stream, SP_SVG_NS_URI);
++            fclose(stream);
++            svg.assign(data, size);
++            free(data);
++        }
++    }
++    return svg.c_str();
++}
++
++/// The menu bar as text, see list_menu(). Valid until the next call.
++extern "C" EMSCRIPTEN_KEEPALIVE char const *inkscape_page_get_menu()
++{
++    static std::string text;
++    text.clear();
++    auto const app = g_application_get_default();
++    if (auto const menu = app ? gtk_application_get_menubar(GTK_APPLICATION(app)) : nullptr) {
++        list_menu(menu, "", G_ACTION_GROUP(app), text);
++    }
++    return text.c_str();
++}
++
++#endif // __EMSCRIPTEN__

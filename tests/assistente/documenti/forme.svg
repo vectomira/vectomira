@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" width="800" height="600" viewBox="0 0 800 600" id="svg1">
+  <defs id="defs1"/>
+  <g inkscape:groupmode="layer" inkscape:label="Layer 1" id="layer1">
+    <rect id="house" x="90" y="260" width="170" height="150" style="fill:#e8b04a;stroke:#5b4313;stroke-width:3"/>
+    <path id="roof" d="M 70,260 L 175,170 L 280,260 Z" style="fill:#8c3b2a;stroke:#5b4313;stroke-width:3"/>
+    <rect id="door" x="155" y="330" width="40" height="80" style="fill:#5b4313"/>
+    <circle id="sun" cx="640" cy="130" r="52" style="fill:#f7c948"/>
+    <circle id="ball" cx="420" cy="390" r="34" style="fill:#2f80c2;stroke:#123a5c;stroke-width:2"/>
+    <g id="tree"><rect id="trunk" x="560" y="330" width="26" height="90" style="fill:#6b4a2b"/><circle id="crown" cx="573" cy="290" r="62" style="fill:#3c8d4f"/></g>
+    <path id="ground" d="M 20,412 H 780" style="fill:none;stroke:#39424e;stroke-width:4"/>
+  </g>
+</svg>

@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 03:03:57 +0100
+Subject: [PATCH] Open web links in a new tab on Emscripten
+
+There are no desktop applications and no file manager in a web page. Only web
+and mail addresses are opened: links come from documents too.
+---
+ src/actions/actions-element-a.cpp |  3 ++-
+ src/actions/actions-help-url.cpp  |  3 ++-
+ src/ui/util.cpp                   | 30 +++++++++++++++++++++++++++++-
+ src/ui/util.h                     |  4 ++++
+ 4 files changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/src/actions/actions-element-a.cpp b/src/actions/actions-element-a.cpp
+index 00a2a09..9a8ca31 100644
+--- a/src/actions/actions-element-a.cpp
++++ b/src/actions/actions-element-a.cpp
+@@ -23,6 +23,7 @@
+ #include "selection.h"            // Selection
+ #include "object/sp-anchor.h"
+ #include "ui/dialog/dialog-container.h"
++#include "ui/util.h"
+ 
+ // void anchor_add(InkscapeApplication *app)
+ // {
+@@ -45,7 +46,7 @@ void anchor_open_link(InkscapeApplication* app)
+             const char* href = anchor->href;
+             if (href) {
+                 try {
+-                    Gio::AppInfo::launch_default_for_uri(href);
++                    Inkscape::UI::open_uri(href);
+                 } catch (const Glib::Error &e) {
+                     show_output(Glib::ustring("anchor_open_link: cannot open ") + href + " " + e.what());
+                 }
+diff --git a/src/actions/actions-help-url.cpp b/src/actions/actions-help-url.cpp
+index 8632541..efef6b5 100644
+--- a/src/actions/actions-help-url.cpp
++++ b/src/actions/actions-help-url.cpp
+@@ -20,6 +20,7 @@
+ #include "inkscape-window.h"
+ #include "desktop.h"
+ #include "inkscape-version.h"
++#include "ui/util.h"
+ 
+ namespace {
+ 
+@@ -32,7 +33,7 @@ namespace {
+ void help_open_url(Glib::ustring const &url)
+ {
+     try {
+-        Gio::AppInfo::launch_default_for_uri(url);
++        Inkscape::UI::open_uri(url);
+     } catch (const Glib::Error &e) {
+         g_warning("Unable to show '%s': %s", url.c_str(), e.what());
+     }
+diff --git a/src/ui/util.cpp b/src/ui/util.cpp
+index 3709629..3ec3b73 100644
+--- a/src/ui/util.cpp
++++ b/src/ui/util.cpp
+@@ -17,6 +17,7 @@
+ #include <glibmm/i18n.h>
+ #include <glibmm/regex.h>
+ #include <glibmm/spawn.h>
++#include <giomm/appinfo.h>
+ #include <gtkmm/cssprovider.h>
+ #include <gtkmm/image.h>
+ #include <gtkmm/messagedialog.h>
+@@ -31,6 +32,10 @@
+ #include <gdk/x11/gdkx.h>
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++#include <emscripten/em_js.h>
++#endif
++
+ #include "defocus-target.h"
+ #include "desktop.h"
+ #include "inkscape.h"
+@@ -137,9 +142,32 @@ void gui_warning(const std::string &msg, Gtk::Window *parent_window) {
+     }
+ }
+ 
++#ifdef __EMSCRIPTEN__
++// Links come from documents too: only open real pages, not javascript: or data: URIs.
++EM_JS(int, inkscape_open_web_page, (char const *uri), {
++    const url = URL.parse(UTF8ToString(uri));
++    if (!url || !['http:', 'https:', 'mailto:'].includes(url.protocol)) return 0;
++    window.open(url.href, '_blank', 'noopener');
++    return 1;
++});
++#endif
++
++void open_uri(Glib::ustring const &uri)
++{
++#ifdef __EMSCRIPTEN__
++    if (!inkscape_open_web_page(uri.c_str())) {
++        throw Gio::Error(Gio::Error::NOT_SUPPORTED, "Not a web address");
++    }
++#else
++    Gio::AppInfo::launch_default_for_uri(uri);
++#endif
++}
++
+ void system_open(const Glib::ustring &path)
+ {
+-#ifdef _WIN32
++#ifdef __EMSCRIPTEN__
++    g_message("No file manager to open '%s' in a web page", path.c_str());
++#elif defined(_WIN32)
+     ShellExecute(nullptr, "open", path.c_str(), nullptr, nullptr, SW_SHOWDEFAULT);
+ #elif defined(__APPLE__)
+     Glib::spawn_async("", { "open", path.raw() }, Glib::SpawnFlags::SEARCH_PATH);
+diff --git a/src/ui/util.h b/src/ui/util.h
+index 4fccb88..9c9ee61 100644
+--- a/src/ui/util.h
++++ b/src/ui/util.h
+@@ -137,6 +137,10 @@ enum class ForEachResult {
+ 
+ /// Opens the given path with platform-specific tools.
+ void system_open(const Glib::ustring &path);
++
++// Open a URI with the default application, or in a new tab when Inkscape runs in a web page.
++// Throws Glib::Error on failure.
++void open_uri(Glib::ustring const &uri);
+ /// Get the widgetʼs child at the given position. Return null if the index is invalid.
+ Gtk::Widget *get_nth_child(Gtk::Widget &widget, std::size_t index);
+ /// Get the number of children of a widget.

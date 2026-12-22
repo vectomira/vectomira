@@ -1,0 +1,19 @@
+Spike GTK4 nel browser: su Emscripten non si compilano gli eseguibili generate_*defs*, che servono
+solo a chi rigenera i binding e non si collegano (res_query manca nella libc).
+
+--- a/tools/extra_defs_gen/meson.build
++++ b/tools/extra_defs_gen/meson.build
+@@ -14,11 +14,13 @@ if not glibmm_generate_extra_defs_dep.found()
+   )
+ endif
+ 
++if host_machine.system() != 'emscripten'
+ executable('generate_extra_defs', 'generate_defs_pango.cc',
+   dependencies: [pangomm_build_dep, glibmm_generate_extra_defs_dep],
+   implicit_include_directories: false,
+   install: false,
+ )
++endif
+ 
+ # Install m4 files for reuse by other *mm projects, when building from git.
+ m4_basefiles = [

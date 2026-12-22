@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 01:38:47 +0100
+Subject: [PATCH 11/12] broadway: cheaper PNG encoding for textures sent to the
+ browser
+
+Compression level 1 and no filters. Most images are small runs of text that
+travel within the page or the local network.
+---
+ gdk/broadway/gdkbroadway-server.c |  5 +++--
+ gdk/loaders/gdkpng.c              | 27 ++++++++++++++++++++++++---
+ gdk/loaders/gdkpngprivate.h       |  2 ++
+ 3 files changed, 29 insertions(+), 5 deletions(-)
+
+diff --git a/gdk/broadway/gdkbroadway-server.c b/gdk/broadway/gdkbroadway-server.c
+index 129c5be..f28108a 100644
+--- a/gdk/broadway/gdkbroadway-server.c
++++ b/gdk/broadway/gdkbroadway-server.c
+@@ -12,6 +12,7 @@
+ #include "gdkprivate.h"
+ 
+ #include <gdk/gdktextureprivate.h>
++#include <gdk/loaders/gdkpngprivate.h>
+ 
+ #include <glib.h>
+ #include <glib/gprintf.h>
+@@ -703,7 +704,7 @@ gdk_broadway_server_upload_texture (GdkBroadwayServer *server,
+   gsize size;
+   int fd;
+ 
+-  bytes = gdk_texture_save_to_png_bytes (texture);
++  bytes = gdk_save_png_fast (texture);
+   fd = open_shared_memory ();
+   data = g_bytes_get_data (bytes, &size);
+ 
+@@ -747,7 +748,7 @@ gdk_broadway_server_upload_texture (GdkBroadwayServer *server,
+   msg.size = 0;
+ 
+   broadwayd_page_client_set_texture (server->client,
+-                                     gdk_texture_save_to_png_bytes (texture));
++                                     gdk_save_png_fast (texture));
+   gdk_broadway_server_send_message (server, msg,
+                                     BROADWAY_REQUEST_UPLOAD_TEXTURE);
+ 
+diff --git a/gdk/loaders/gdkpng.c b/gdk/loaders/gdkpng.c
+index d5922f2..f9c452b 100644
+--- a/gdk/loaders/gdkpng.c
++++ b/gdk/loaders/gdkpng.c
+@@ -503,9 +503,10 @@ gdk_load_png (GBytes      *bytes,
+   return texture;
+ }
+ 
+-GBytes *
+-gdk_save_png (GdkTexture *texture,
+-              GHashTable *options)
++static GBytes *
++save_png (GdkTexture *texture,
++          GHashTable *options,
++          gboolean    fast)
+ {
+   png_struct *png = NULL;
+   png_info *info;
+@@ -675,6 +676,12 @@ gdk_save_png (GdkTexture *texture,
+ 
+   png_set_write_fn (png, &io, png_write_func, png_flush_func);
+ 
++  if (fast)
++    {
++      png_set_filter (png, PNG_FILTER_TYPE_BASE, PNG_FILTER_NONE);
++      png_set_compression_level (png, 1);
++    }
++
+   png_set_IHDR (png, info, width, height, depth,
+                 png_format,
+                 PNG_INTERLACE_NONE,
+@@ -746,6 +753,20 @@ gdk_save_png (GdkTexture *texture,
+   return g_bytes_new_take (io.data, io.size);
+ }
+ 
++GBytes *
++gdk_save_png (GdkTexture *texture,
++              GHashTable *options)
++{
++  return save_png (texture, options, FALSE);
++}
++
++/* For short-lived images that don't go far: larger, but much cheaper */
++GBytes *
++gdk_save_png_fast (GdkTexture *texture)
++{
++  return save_png (texture, NULL, TRUE);
++}
++
+ /* }}} */
+ 
+ /* vim:set foldmethod=marker: */
+diff --git a/gdk/loaders/gdkpngprivate.h b/gdk/loaders/gdkpngprivate.h
+index 55481be..20cc1cc 100644
+--- a/gdk/loaders/gdkpngprivate.h
++++ b/gdk/loaders/gdkpngprivate.h
+@@ -29,6 +29,8 @@ GdkTexture *gdk_load_png        (GBytes         *bytes,
+ GBytes     *gdk_save_png        (GdkTexture     *texture,
+                                  GHashTable     *options);
+ 
++GBytes     *gdk_save_png_fast   (GdkTexture     *texture);
++
+ static inline gboolean
+ gdk_is_png (GBytes *bytes)
+ {

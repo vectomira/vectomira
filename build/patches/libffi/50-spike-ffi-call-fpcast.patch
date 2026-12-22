@@ -1,0 +1,261 @@
+From: spike GTK4 nel browser
+Subject: wasm32: ffi_call without JavaScript under EMULATE_FUNCTION_POINTER_CASTS
+
+Licenza: la stessa di libffi (MIT). Vedi docs/patch-note/glib.md.
+
+--- a/src/wasm/ffi.c
++++ b/src/wasm/ffi.c
+@@ -599,7 +599,253 @@
+   }
+ });
+ 
++/* Direct ffi_call for modules linked with -sEMULATE_FUNCTION_POINTER_CASTS.
++
++   There every function in the table has the same type, (i64 x 16) -> i64
++   (Binaryen pass fpcast-emu): i32 is zero-extended, f32 is reinterpreted as
++   i32 and zero-extended, f64 is reinterpreted, unused parameters are 0. The
++   generic path below would call the table entry from JavaScript with ordinary
++   Numbers and fail with "Cannot convert ... to a BigInt". Since the type is
++   fixed, the call can be made from C with no dynamic code at all. This also
++   keeps JavaScript frames off the stack, so the callee may suspend (JSPI).
++
++   wasm32 only.  */
++
++#if __SIZEOF_POINTER__ == 4
++
++#include <string.h>
++#include <emscripten/console.h>
++
++#define FPCAST_PARAMS 16
++
++typedef uint64_t (*fpcast_fn) (uint64_t, uint64_t, uint64_t, uint64_t,
++                               uint64_t, uint64_t, uint64_t, uint64_t,
++                               uint64_t, uint64_t, uint64_t, uint64_t,
++                               uint64_t, uint64_t, uint64_t, uint64_t);
++
++/* The number of wasm parameters of a table entry.  */
++EM_JS (int, ffi_table_entry_nparams, (void *fn), {
++  return wasmTable.get(fn).length;
++})
++
++static void fpcast_probe (void) {}
++
++static int
++fpcast_enabled (void)
++{
++  static int cached = -1;
++  if (cached < 0)
++    {
++      void (*volatile probe) (void) = fpcast_probe;
++      int n = ffi_table_entry_nparams ((void *) probe);
++      if (n != 0 && n != FPCAST_PARAMS)
++        {
++          emscripten_console_error ("libffi: unsupported fpcast-emu max-func-params");
++          abort ();
++        }
++      cached = n != 0;
++    }
++  return cached;
++}
++
++/* Same rules as unbox_small_structs in JavaScript.  */
++static ffi_type *
++unbox_type (ffi_type *orig, int *id)
++{
++  ffi_type *t = orig;
++  while (t->type == FFI_TYPE_STRUCT && t->size <= 16)
++    {
++      ffi_type *first = t->elements[0];
++      if (first == NULL)
++        {
++          *id = FFI_TYPE_VOID;
++          return t;
++        }
++      if (t->elements[1] != NULL || first->size != t->size)
++        break;
++      t = first;
++    }
++  *id = t->type;
++  return t->type == FFI_TYPE_STRUCT ? orig : t;
++}
++
++static void *
++copy_struct (void *dst_base, size_t *used, const ffi_type *t, const void *src)
++{
++  size_t align = t->alignment ? t->alignment : 1;
++  char *p = (char *) (((uintptr_t) dst_base + *used + align - 1) & ~(align - 1));
++  memcpy (p, src, t->size);
++  *used = (size_t) (p + t->size - (char *) dst_base);
++  return p;
++}
++
++static void
++ffi_call_fpcast (ffi_cif *cif, void (*fn) (void), void *rvalue, void **avalue)
++{
++  uint64_t a[FPCAST_PARAMS] = { 0 };
++  unsigned n = 0, i;
++  int rid, id;
++  ffi_type *rtype = unbox_type (cif->rtype, &rid);
++  int widen = cif->rtype->type != FFI_TYPE_STRUCT;
++  int by_arg = rid == FFI_TYPE_STRUCT || rid == FFI_TYPE_LONGDOUBLE;
++  size_t copies = 0, used = 0, va_size = 0;
++  char *copy_area, *va = NULL;
++  uint64_t r;
++
++#define PUSH(v)                                                             \
++  do {                                                                      \
++    if (n >= FPCAST_PARAMS)                                                 \
++      {                                                                     \
++        emscripten_console_error ("libffi: more than 16 wasm parameters "   \
++                                  "with EMULATE_FUNCTION_POINTER_CASTS");   \
++        abort ();                                                           \
++      }                                                                     \
++    a[n++] = (v);                                                           \
++  } while (0)
++
++  if (by_arg)
++    {
++      if (rvalue == NULL)
++        rvalue = __builtin_alloca_with_align (rtype->size + 16, 128);
++      PUSH ((uint32_t) rvalue);
++    }
++
++  /* Room for the by-value copies of structs and for the varargs buffer.  */
++  for (i = 0; i < cif->nargs; i++)
++    copies += cif->arg_types[i]->size + cif->arg_types[i]->alignment;
++  copy_area = __builtin_alloca_with_align (copies + 16, 128);
++  if (cif->flags & VARARGS_FLAG)
++    va = __builtin_alloca_with_align (16 * (cif->nargs - cif->nfixedargs) + 16, 128);
++
++  for (i = 0; i < cif->nfixedargs; i++)
++    {
++      ffi_type *t = unbox_type (cif->arg_types[i], &id);
++      void *p = avalue[i];
++      switch (id)
++        {
++        case FFI_TYPE_INT:
++        case FFI_TYPE_SINT32:
++        case FFI_TYPE_UINT32:
++        case FFI_TYPE_POINTER:
++        case FFI_TYPE_FLOAT:
++          PUSH (*(uint32_t *) p);
++          break;
++        case FFI_TYPE_UINT8:
++          PUSH (*(uint8_t *) p);
++          break;
++        case FFI_TYPE_SINT8:
++          PUSH ((uint32_t) (int32_t) *(int8_t *) p);
++          break;
++        case FFI_TYPE_UINT16:
++          PUSH (*(uint16_t *) p);
++          break;
++        case FFI_TYPE_SINT16:
++          PUSH ((uint32_t) (int32_t) *(int16_t *) p);
++          break;
++        case FFI_TYPE_DOUBLE:
++        case FFI_TYPE_UINT64:
++        case FFI_TYPE_SINT64:
++          PUSH (*(uint64_t *) p);
++          break;
++        case FFI_TYPE_LONGDOUBLE:
++          PUSH (((uint64_t *) p)[0]);
++          PUSH (((uint64_t *) p)[1]);
++          break;
++        case FFI_TYPE_STRUCT:
++          PUSH ((uint32_t) copy_struct (copy_area, &used, t, p));
++          break;
++        default:
++          abort ();
++        }
++    }
++
++  if (cif->flags & VARARGS_FLAG)
++    {
++      for (i = cif->nfixedargs; i < cif->nargs; i++)
++        {
++          ffi_type *t = unbox_type (cif->arg_types[i], &id);
++          void *p = avalue[i];
++          size_t size = 4, align = 4;
++          if (id == FFI_TYPE_DOUBLE || id == FFI_TYPE_UINT64
++              || id == FFI_TYPE_SINT64)
++            size = align = 8;
++          else if (id == FFI_TYPE_LONGDOUBLE)
++            size = 16, align = 8;
++          va_size = (va_size + align - 1) & ~(align - 1);
++          if (id == FFI_TYPE_STRUCT)
++            *(void **) (va + va_size) = copy_struct (copy_area, &used, t, p);
++          else
++            {
++              memset (va + va_size, 0, size);
++              memcpy (va + va_size, p, t->size < size ? t->size : size);
++            }
++          va_size += size;
++        }
++      PUSH ((uint32_t) va);
++    }
++#undef PUSH
++
++  r = ((fpcast_fn) fn) (a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7],
++                        a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15]);
++
++  if (by_arg || rvalue == NULL)
++    return;
++
++  switch (rid)
++    {
++    case FFI_TYPE_VOID:
++      break;
++    case FFI_TYPE_INT:
++    case FFI_TYPE_SINT32:
++    case FFI_TYPE_UINT32:
++    case FFI_TYPE_POINTER:
++    case FFI_TYPE_FLOAT:
++      *(uint32_t *) rvalue = (uint32_t) r;
++      break;
++    case FFI_TYPE_UINT8:
++      if (widen)
++        *(ffi_arg *) rvalue = (uint8_t) r;
++      else
++        *(uint8_t *) rvalue = (uint8_t) r;
++      break;
++    case FFI_TYPE_SINT8:
++      if (widen)
++        *(ffi_sarg *) rvalue = (int8_t) r;
++      else
++        *(int8_t *) rvalue = (int8_t) r;
++      break;
++    case FFI_TYPE_UINT16:
++      if (widen)
++        *(ffi_arg *) rvalue = (uint16_t) r;
++      else
++        *(uint16_t *) rvalue = (uint16_t) r;
++      break;
++    case FFI_TYPE_SINT16:
++      if (widen)
++        *(ffi_sarg *) rvalue = (int16_t) r;
++      else
++        *(int16_t *) rvalue = (int16_t) r;
++      break;
++    case FFI_TYPE_DOUBLE:
++    case FFI_TYPE_UINT64:
++    case FFI_TYPE_SINT64:
++      *(uint64_t *) rvalue = r;
++      break;
++    default:
++      abort ();
++    }
++}
++
++#endif /* __SIZEOF_POINTER__ == 4 */
++
+ void ffi_call(ffi_cif *cif, void (*fn)(void), void *rvalue, void **avalue) {
++#if __SIZEOF_POINTER__ == 4
++  if (fpcast_enabled ())
++    {
++      ffi_call_fpcast (cif, fn, rvalue, avalue);
++      return;
++    }
++#endif
+   ffi_call_js(cif, fn, rvalue, avalue);
+ }
+ 

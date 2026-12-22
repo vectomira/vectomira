@@ -1,0 +1,102 @@
+Spike GTK4 nel browser: Pango fa le ricerche fontconfig in un thread; su Emscripten,
+senza thread, g_thread_new() chiude il programma. Qui FcInit, match e sort sono sincroni.
+
+--- a/pango/pangofc-fontmap.c	2026-12-22 01:01:06.415223700 +0100
++++ b/pango/pangofc-fontmap.c	2026-12-22 01:01:07.402684900 +0100
+@@ -986,6 +986,39 @@
+   return NULL;
+ }
+ 
++/* Emscripten senza thread: ogni operazione viene eseguita subito, nel chiamante.
++ * Va chiamata senza tenere fc_init_mutex ne' il mutex dei pattern. */
++#ifdef __EMSCRIPTEN__
++static void
++fc_run_op (ThreadData *td)
++{
++  switch (td->op)
++    {
++    case FC_INIT:
++      init_in_thread (td);
++      break;
++
++    case FC_MATCH:
++      match_in_thread (td);
++      break;
++
++    case FC_SORT:
++      sort_in_thread (td);
++      break;
++
++    case FC_END:
++      thread_data_free (td);
++      break;
++
++    default:
++      g_assert_not_reached ();
++    }
++}
++
++#define fc_queue_push(queue, td) fc_run_op (td)
++#else
++#define fc_queue_push(queue, td) g_async_queue_push (queue, td)
++
+ static gpointer
+ fc_thread_func (gpointer data)
+ {
+@@ -1026,6 +1059,7 @@
+ 
+   return NULL;
+ }
++#endif /* __EMSCRIPTEN__ */
+ 
+ static PangoFcPatterns *
+ pango_fc_patterns_new (FcPattern *pat, PangoFcFontMap *fontmap)
+@@ -1047,7 +1081,7 @@
+   g_mutex_init (&pats->mutex);
+   g_cond_init (&pats->cond);
+ 
+-  g_async_queue_push (fontmap->priv->queue, thread_data_new (FC_MATCH, pats));
++  fc_queue_push (fontmap->priv->queue, thread_data_new (FC_MATCH, pats));
+ 
+   g_hash_table_insert (fontmap->priv->patterns_hash, pats->pattern, pats);
+ 
+@@ -1223,7 +1257,7 @@
+       before = PANGO_TRACE_CURRENT_TIME;
+ 
+       if (!pats->fontset)
+-        g_async_queue_push (pats->fontmap->priv->queue, thread_data_new (FC_SORT, pats));
++        fc_queue_push (pats->fontmap->priv->queue, thread_data_new (FC_SORT, pats));
+ 
+       g_mutex_lock (&pats->mutex);
+ 
+@@ -1524,6 +1558,13 @@
+ static void
+ start_fontconfig_thread (PangoFcFontMap *fcfontmap)
+ {
++#ifdef __EMSCRIPTEN__
++  if (fc_initialized == DEFAULT_CONFIG_NOT_INITIALIZED)
++    {
++      fc_initialized = DEFAULT_CONFIG_INITIALIZING;
++      fc_run_op (thread_data_new (FC_INIT, NULL));
++    }
++#else
+   GThread *thread;
+ 
+   g_mutex_lock (&fc_init_mutex);
+@@ -1539,6 +1580,7 @@
+     }
+ 
+   g_mutex_unlock (&fc_init_mutex);
++#endif
+ }
+ 
+ static void
+@@ -1629,7 +1671,7 @@
+   priv->n_families = -1;
+   priv->families = NULL;
+ 
+-  g_async_queue_push (fcfontmap->priv->queue, thread_data_new (FC_END, NULL));
++  fc_queue_push (fcfontmap->priv->queue, thread_data_new (FC_END, NULL));
+ 
+   g_async_queue_unref (priv->queue);
+   priv->queue = NULL;

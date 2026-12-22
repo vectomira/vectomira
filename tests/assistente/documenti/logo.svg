@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="900" height="700" viewBox="0 0 900 700" id="svg1">
+  <defs id="defs1"><linearGradient id="grad" x1="0" y1="0" x2="1" y2="1"><stop id="s1" offset="0" stop-color="#2438d6"/><stop id="s2" offset="1" stop-color="#8f2fd0"/></linearGradient></defs>
+  <g inkscape:groupmode="layer" inkscape:label="Artwork" id="layer1">
+    <g id="logo" inkscape:label="Logo"><path id="shield" d="M 60,40 H 160 V 110 Q 160,150 110,170 Q 60,150 60,110 Z" style="fill:url(#grad)"/><path id="mark" d="M 85,100 L 104,122 L 138,78" style="fill:none;stroke:#ffffff;stroke-width:10;stroke-linecap:round;stroke-linejoin:round"/></g>
+  </g>
+</svg>

@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 04:38:50 +0100
+Subject: [PATCH] Redraw the new area of a changed text
+
+DrawingGlyphs leaves marking the area to be redrawn to DrawingText, but
+DrawingItem::update() skipped DrawingText because it is a group. A new text
+stayed invisible until something else made the canvas redraw, and a longer
+one was cut at its old bounding box.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WmmQFrF3doWmpdRKgvgkm1
+---
+ src/display/drawing-item.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/display/drawing-item.cpp b/src/display/drawing-item.cpp
+index 01a63b5..541f5c0 100644
+--- a/src/display/drawing-item.cpp
++++ b/src/display/drawing-item.cpp
+@@ -675,7 +675,8 @@ void DrawingItem::update(Geom::IntRect const &area, UpdateContext const &ctx, un
+ 
+     if (to_update & STATE_RENDER) {
+         // now that we know drawbox, dirty the corresponding rect on canvas
+-        // unless filtered, groups do not need to render by themselves, only their members
++        // unless filtered, groups do not need to render by themselves, only their members;
++        // a DrawingText does, because its glyphs leave that to it
+         if (_fill_pattern) {
+             _fill_pattern->update(area, child_ctx, flags, reset);
+         }
+@@ -683,7 +684,7 @@ void DrawingItem::update(Geom::IntRect const &area, UpdateContext const &ctx, un
+             _stroke_pattern->update(area, child_ctx, flags, reset);
+         }
+         if (!totally_invalidated) {
+-            if (!is<DrawingGroup>(this) || (_filter && filters) || totally_invalidate) {
++            if (!is<DrawingGroup>(this) || is<DrawingText>(this) || (_filter && filters) || totally_invalidate) {
+                 _markForRendering();
+             }
+         }

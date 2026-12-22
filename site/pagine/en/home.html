@@ -1,0 +1,80 @@
+<!--{"titolo":"{{nome}}: {{#editor=anteprima-tecnica}}a vector editor for the browser, in progress{{/}}{{#editor=disponibile}}a full vector editor in the browser{{/}}","descrizione":"{{#editor=anteprima-tecnica}}{{nome}} is bringing a full vector graphics editor, based on Inkscape, to the browser, with its extensions and an optional AI assistant. Technical preview.{{/}}{{#editor=disponibile}}{{nome}} is a full vector graphics editor, based on Inkscape, that runs in the browser. Free, nothing to install, and drawings stay on your device.{{/}}"}-->
+<section class="campo">
+  <div class="apertura">
+    <h1>{{#editor=anteprima-tecnica}}A full vector editor, coming to a browser tab{{/}}{{#editor=disponibile}}A full vector editor in a browser tab{{/}}</h1>
+    <p>{{#editor=anteprima-tecnica}}{{nome}} is based on Inkscape™, the free desktop editor. We are bringing over the whole program, extensions included, and building an assistant that knows how to use it.{{/}}{{#editor=disponibile}}{{nome}} is based on Inkscape™, the free desktop editor: the whole interface, running inside your browser. Nothing to install, and your drawings stay on your device.{{/}}</p>
+    <p class="azioni-apertura"><a class="bottone" href="/app/">{{t:apri}}</a> <a href="/extensions/">See the extensions</a></p>
+    {{#editor=anteprima-tecnica}}<p class="sotto">The editor isn’t ready yet. Today’s preview opens {{app}}. It’s a {{mb}} MB download and needs a <a href="/browsers/">recent Chrome or Edge</a>.</p>{{/}}{{#editor=disponibile}}<p class="sotto">The first visit downloads {{mb}} MB. You need a <a href="/browsers/">recent Chrome or Edge</a> on a computer.</p>{{/}}
+    <p class="sotto">{{nome}} is an independent project, not affiliated with or endorsed by the Inkscape Project.</p>
+  </div>
+  <figure class="tavola" id="tavola" data-nodo="Node {n}. Move it with the arrow keys." data-file="bird.svg">
+    <svg viewBox="40 60 620 400" role="group" aria-label="A bird drawn as a single vector path, with editable nodes"><path class="forma" d="{{uccello}}"/><path class="ala" d="{{ala}}"/><circle class="occhio" cx="176" cy="160" r="8"/><g class="maniglie"></g></svg>
+    <figcaption>
+      <p>This bird is an SVG path. Drag its nodes to bend it.</p>
+      <p class="comandi"><button type="button" data-azione="salva">Save as SVG</button><button type="button" data-azione="ripristina">Reset</button></p>
+      <code id="codice" aria-hidden="true">{{uccello}}</code>
+    </figcaption>
+  </figure>
+</section>
+<section class="riga" id="editor">
+  <h2>The whole program, not a look-alike</h2>
+  <div>
+    <p>{{#editor=anteprima-tecnica}}We are compiling Inkscape’s own code for the web instead of writing a smaller editor that resembles it. This is what the first version is meant to include.{{/}}{{#editor=disponibile}}This is Inkscape’s own code, modified and compiled for the web. If you know the desktop program, you already know where things are.{{/}}</p>
+    <dl class="voci">
+      <div><dt>The full interface</dt><dd>The same menus, tool bars, dialogs and keyboard shortcuts: paths and nodes, shapes, text, layers, gradients.</dd></div>
+      <div><dt>Files that stay with you</dt><dd>SVG is the native format. The browser opens a file from your device and saves it back there, without uploading it.</dd></div>
+      <div><dt>Nothing to install</dt><dd>The program arrives with the page. There is no installer and no account to create.</dd></div>
+      <div><dt>Not in the first version</dt><dd>Importing PDF and CorelDRAW files, and spell checking.</dd></div>
+    </dl>
+  </div>
+</section>
+<section class="fascia" id="estensioni">
+  <div class="fascia-testo">
+    <h2>One bird, eight extensions</h2>
+    <p>We ran Inkscape’s own Python extensions on the bird above, inside a browser. Each picture is the unretouched result.</p>
+  </div>
+  <ul class="esempi">{{{esempi}}}</ul>
+  <div class="fascia-testo">
+    <p class="conto"><strong>{{estOk}} of {{estTotale}}</strong> bundled extensions completed our browser test.</p>
+    <p>{{#estensioni=dimostrazione}}That test ran on its own page. The extensions will reach you together with the editor.{{/}}{{#estensioni=disponibile}}You’ll find them in the editor’s Extensions menu. The first one you use downloads the Python runtime, about {{mbPython}} MB.{{/}} <a href="/extensions/">See which ones work, and why the others don’t</a></p>
+  </div>
+</section>
+<section class="riga" id="assistente">
+  <h2>An assistant that knows the tools</h2>
+  <div>
+    <p>{{#assistente=in-arrivo}}You will describe a change, and the assistant will carry it out with the editor’s tools and extensions. The result stays an ordinary drawing that you can keep editing. It isn’t available yet.{{/}}{{#assistente=disponibile}}Describe a change, and the assistant carries it out with the editor’s tools and extensions. The result stays an ordinary drawing that you can keep editing.{{/}}</p>
+    <ul class="richieste">
+      <li>Replace every red in this poster with our blue.</li>
+      <li>Fit as many of these labels as you can on an A4 sheet.</li>
+      <li>Put a QR code for our address in the bottom corner.</li>
+    </ul>
+    <p><a href="/assistant/">How the assistant works, and what it sends</a></p>
+  </div>
+</section>
+<section class="riga">
+  <h2>Free editor, paid assistant</h2>
+  <div>
+    <p>The editor and its extensions cost nothing, with no trial period and no locked features. The assistant is a paid extra, because every request runs on a server that we have to pay for. <a href="/pricing/">See pricing</a></p>
+  </div>
+</section>
+<section class="riga" id="stato">
+  <h2>What works today</h2>
+  <div>
+    <table>
+      <thead><tr><th scope="col">Part</th><th scope="col">State</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">GTK 4, the toolkit that draws the editor’s windows and menus</th><td>Runs in the browser</td></tr>
+        <tr><th scope="row">The editor</th><td>{{t:stato:editor}}</td></tr>
+        <tr><th scope="row">Inkscape’s Python extensions</th><td>{{t:stato:estensioni}}</td></tr>
+        <tr><th scope="row">The assistant</th><td>{{t:stato:assistente}}</td></tr>
+      </tbody>
+    </table>
+    {{#editor=anteprima-tecnica}}<p>There is no release date. This table changes when something new actually runs.</p>{{/}}
+  </div>
+</section>
+<section class="riga">
+  <h2>Free software, open source</h2>
+  <div>
+    <p>{{#editor=anteprima-tecnica}}{{nome}} will be released under the GNU GPL, version 3 or later, like Inkscape as a whole.{{/}}{{#editor=disponibile}}{{nome}} is released under the GNU GPL, version 3 or later, like Inkscape as a whole.{{/}} You may use it, study it, change it and share it, for any purpose. <a href="/licenses/">Get the source code and licences</a></p>
+  </div>
+</section>

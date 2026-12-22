@@ -1,0 +1,18 @@
+Spike GTK4 nel browser: su Emscripten Meson traduce dependency('threads') in -pthread;
+lo spike e' single thread, quindi niente thread e niente mutex.
+
+--- a/meson.build
++++ b/meson.build
+@@ -82,7 +82,11 @@
+ endif
+ 
+ 
+-if is_visual_studio    
++if host_machine.system() == 'emscripten'
++    m_dep = cc.find_library('m', required: false)
++    cargs += '-DHasTHREADS=0'
++    deps = [m_dep]
++elif is_visual_studio    
+     m_dep = []
+     threads_dep = []
+     deps = []

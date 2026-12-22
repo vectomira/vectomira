@@ -1,0 +1,396 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 04:21:06 +0100
+Subject: [PATCH] Run Python extensions in the web page on Emscripten
+
+There are no processes. PageProcess hands the script, its arguments and its
+input to JavaScript (globalThis.inkscapeExtensions), which runs them with
+Pyodide in a worker. The result comes back through an exported function that
+queues an idle source, so that Script::execute() keeps its nested main loop.
+
+Effects with a missing program are insensitive in the menu, because nobody can
+install it later. Preference dialogs are transient for the document window:
+nothing else gives it the keyboard back when they close.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WmmQFrF3doWmpdRKgvgkm1
+---
+ src/extension/CMakeLists.txt                  |   2 +
+ src/extension/execution-env.cpp               |   2 +
+ src/extension/implementation/page-process.cpp | 118 ++++++++++++++++++
+ src/extension/implementation/page-process.h   |  59 +++++++++
+ src/extension/implementation/script.cpp       |  42 ++++++-
+ src/extension/implementation/script.h         |   3 +-
+ src/extension/prefdialog/prefdialog.cpp       |   5 +
+ src/inkscape-application.cpp                  |   8 ++
+ 8 files changed, 236 insertions(+), 3 deletions(-)
+ create mode 100644 src/extension/implementation/page-process.cpp
+ create mode 100644 src/extension/implementation/page-process.h
+
+diff --git a/src/extension/CMakeLists.txt b/src/extension/CMakeLists.txt
+index affc8fc..1e32f04 100644
+--- a/src/extension/CMakeLists.txt
++++ b/src/extension/CMakeLists.txt
+@@ -19,6 +19,7 @@ target_sources(inkscape_base PRIVATE
+ 
+ 	implementation/implementation.cpp
+ 	implementation/xslt.cpp
++	implementation/page-process.cpp
+ 	implementation/script.cpp
+ 
+ 	internal/bluredge.cpp
+@@ -94,6 +95,7 @@ target_sources(inkscape_base PRIVATE
+     loader.h
+ 
+ 	implementation/implementation.h
++	implementation/page-process.h
+ 	implementation/script.h
+ 	implementation/xslt.h
+ 
+diff --git a/src/extension/execution-env.cpp b/src/extension/execution-env.cpp
+index 01560d6..0ca3ae2 100644
+--- a/src/extension/execution-env.cpp
++++ b/src/extension/execution-env.cpp
+@@ -208,7 +208,9 @@ ExecutionEnv::run () {
+             Gtk::Dialog *dlg = _effect->get_pref_dialog();
+             if (dlg) {
+                 // Undo the set_transient_for in createWorkingDialog
++#ifndef __EMSCRIPTEN__ // PrefDialog is always transient there
+                 dlg->unset_transient_for();
++#endif
+             }
+         }
+         // Restore selection state
+diff --git a/src/extension/implementation/page-process.cpp b/src/extension/implementation/page-process.cpp
+new file mode 100644
+index 0000000..fe7d18e
+--- /dev/null
++++ b/src/extension/implementation/page-process.cpp
+@@ -0,0 +1,118 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/** @file
++ * @brief Runs extension scripts through the web page that hosts Inkscape (Emscripten only).
++ */
++#ifdef __EMSCRIPTEN__
++
++#include "page-process.h"
++
++#include <map>
++#include <unistd.h>
++#include <emscripten/em_js.h>
++#include <emscripten/emscripten.h>
++#include <glib.h>
++#include <glibmm/fileutils.h>
++
++EM_JS(int, inkscape_page_run_extension, (int id, char const *script, char const *const *args, int count, char const *input,
++                                            char const *document), {
++    const bridge = globalThis.inkscapeExtensions;
++    if (!bridge) return 0;
++    const list = [];
++    for (let i = 0; i < count; i++) list.push(UTF8ToString(HEAPU32[(args >> 2) + i]));
++    bridge.run({ id, script: UTF8ToString(script), args: list, input: UTF8ToString(input), document: UTF8ToString(document) });
++    return 1;
++});
++
++EM_JS(void, inkscape_page_cancel_extension, (int id), {
++    globalThis.inkscapeExtensions.cancel(id);
++});
++
++extern "C" void inkscape_extension_finished(int id);
++
++namespace Inkscape::Extension::Implementation {
++namespace {
++
++/// Scripts that have not ended yet.
++std::map<int, PageProcess *> running;
++int last_id = 0;
++
++std::string output_path(int id, char const *suffix)
++{
++    return "/tmp/ink_ext_" + std::to_string(id) + suffix;
++}
++
++} // namespace
++
++PageProcess::PageProcess(std::string const &script, std::vector<std::string> const &args, std::string const &input,
++                         Glib::RefPtr<Glib::MainLoop> loop)
++    : _id(++last_id)
++    , _loop(std::move(loop))
++{
++    std::vector<char const *> pointers;
++    for (auto const &arg : args) {
++        pointers.push_back(arg.c_str());
++    }
++    running[_id] = this;
++    // Set by Extension::set_environment()
++    auto const document = g_getenv("DOCUMENT_PATH");
++    if (!inkscape_page_run_extension(_id, script.c_str(), pointers.data(), pointers.size(), input.c_str(),
++                                     document ? document : "")) {
++        g_warning("This page cannot run extensions: inkscapeExtensions is not defined");
++        Glib::file_set_contents(output_path(_id, ".err"), "This page cannot run Python extensions.");
++        inkscape_extension_finished(_id);
++    }
++}
++
++PageProcess::~PageProcess()
++{
++    running.erase(_id);
++}
++
++std::string PageProcess::take(char const *suffix) const
++{
++    auto const path = output_path(_id, suffix);
++    std::string data;
++    try {
++        data = Glib::file_get_contents(path);
++    } catch (Glib::FileError const &) {
++        // The script wrote nothing
++    }
++    unlink(path.c_str());
++    return data;
++}
++
++void PageProcess::kill(int id)
++{
++    if (auto const it = running.find(id); it != running.end()) {
++        auto const process = it->second;
++        running.erase(it);
++        process->_cancelled = true;
++        process->_loop->quit();
++        inkscape_page_cancel_extension(id);
++    }
++}
++
++void PageProcess::finished(int id)
++{
++    if (auto const it = running.find(id); it != running.end()) {
++        auto const process = it->second;
++        running.erase(it);
++        process->_loop->quit();
++    }
++}
++
++} // namespace Inkscape::Extension::Implementation
++
++// Called by the page. Events from JavaScript only queue: the main loop does the work.
++extern "C" EMSCRIPTEN_KEEPALIVE void inkscape_extension_finished(int id)
++{
++    g_idle_add_full(
++        G_PRIORITY_DEFAULT,
++        [](gpointer data) -> gboolean {
++            Inkscape::Extension::Implementation::PageProcess::finished(GPOINTER_TO_INT(data));
++            return G_SOURCE_REMOVE;
++        },
++        GINT_TO_POINTER(id), nullptr);
++}
++
++#endif // __EMSCRIPTEN__
+diff --git a/src/extension/implementation/page-process.h b/src/extension/implementation/page-process.h
+new file mode 100644
+index 0000000..5af8c81
+--- /dev/null
++++ b/src/extension/implementation/page-process.h
+@@ -0,0 +1,59 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/** @file
++ * @brief Runs extension scripts through the web page that hosts Inkscape (Emscripten only).
++ *
++ * There are no processes in a web page. The page provides globalThis.inkscapeExtensions:
++ *
++ *   run({id, script, args, input, document})
++ *       Start a script and return at once. script is an absolute path; args are its arguments, without the
++ *       input file; input is the absolute path of the input file or ""; document is the path of the user's
++ *       document or "". All paths are in Inkscape's virtual filesystem. The input file is deleted when the
++ *       request ends.
++ *   cancel(id)
++ *       The result of a request is no longer wanted.
++ *
++ * When a script ends the page writes its output to /tmp/ink_ext_<id>.out and .err and calls the export
++ * inkscape_extension_finished(id). It must do so for every request that was not cancelled, including
++ * those that failed.
++ */
++#ifndef INKSCAPE_EXTENSION_IMPLEMENTATION_PAGE_PROCESS_H
++#define INKSCAPE_EXTENSION_IMPLEMENTATION_PAGE_PROCESS_H
++
++#include <string>
++#include <vector>
++#include <glibmm/main.h>
++
++namespace Inkscape::Extension::Implementation {
++
++class PageProcess
++{
++public:
++    /// Starts the script; loop quits when it ends or is cancelled.
++    PageProcess(std::string const &script, std::vector<std::string> const &args, std::string const &input,
++                Glib::RefPtr<Glib::MainLoop> loop);
++    ~PageProcess();
++    PageProcess(PageProcess const &) = delete;
++    PageProcess &operator=(PageProcess const &) = delete;
++
++    int id() const { return _id; }
++    bool cancelled() const { return _cancelled; }
++
++    /// What the script wrote. Call these once, after the loop has quit.
++    std::string take_stdout() const { return take(".out"); }
++    std::string take_stderr() const { return take(".err"); }
++
++    /// Like kill(): does nothing if the script has already ended.
++    static void kill(int id);
++    static void finished(int id);
++
++private:
++    std::string take(char const *suffix) const;
++
++    int const _id;
++    bool _cancelled = false;
++    Glib::RefPtr<Glib::MainLoop> _loop;
++};
++
++} // namespace Inkscape::Extension::Implementation
++
++#endif // INKSCAPE_EXTENSION_IMPLEMENTATION_PAGE_PROCESS_H
+diff --git a/src/extension/implementation/script.cpp b/src/extension/implementation/script.cpp
+index b90b28d..eb0c89b 100644
+--- a/src/extension/implementation/script.cpp
++++ b/src/extension/implementation/script.cpp
+@@ -65,7 +65,10 @@
+ // This code could maybe be reworked to use GIO's subprocess classes to
+ // avoid the need to use these platform-specific defines to manipulate the subprocess.
+ // That might not have been an option when this was written
+-#ifdef _WIN32
++#ifdef __EMSCRIPTEN__
++#include "page-process.h"
++#define KILL_PROCESS(pid) PageProcess::kill(pid)
++#elif defined(_WIN32)
+ #include <windows.h>
+ #define KILL_PROCESS(pid) TerminateProcess(pid, 0)
+ #define WAIT_PROCESS(pid) WaitForSingleObject(pid, INFINITE)
+@@ -119,6 +122,13 @@ std::string Script::resolveInterpreterExecutable(const Glib::ustring &interpName
+         return "";
+     }
+ 
++#ifdef __EMSCRIPTEN__
++    // The page has a Python interpreter of its own, see page-process.h. The path is never opened.
++    if (interpNameArg == "python") {
++        return "/usr/bin/python3";
++    }
++#endif
++
+     std::list<Glib::ustring> searchList;
+     std::copy(interp->second.defaultvals.begin(), interp->second.defaultvals.end(), std::back_inserter(searchList));
+ 
+@@ -632,6 +642,9 @@ static size_t get_cmdline_budget()
+     // Windows: Length limit is fixed at 32767
+     // Leave 4096 of overhead for executable and files (rough overestimate)
+     return 32767 - 4096;
++#elif defined(__EMSCRIPTEN__)
++    // The arguments go to the page as they are
++    return SIZE_MAX;
+ #else
+     // Unix: Length limit is from sysconf
+     // Leave 32K of overhead for executable, files, and environment (rough overestimate)
+@@ -837,6 +850,31 @@ int Script::execute(std::list<std::string> const &in_command, std::list<std::str
+         argv.push_back(filein_native);
+     }
+ 
++    file_listener fileerr;
++
++#ifdef __EMSCRIPTEN__
++    // There are no processes here: the page runs the script while this loop keeps the interface alive.
++    // pipe_diffs is not supported.
++    auto const loop = Glib::MainLoop::create();
++    _main_loop = loop;
++    std::vector<std::string> const args(in_params.begin(), in_params.end());
++    PageProcess process(Glib::build_filename(working_directory, interpreted ? script : program), args,
++                        filein.empty() ? "" : argv.back(), loop);
++    _pid = process.id();
++
++    _setAppSensitive(false);
++    loop->run();
++    _setAppSensitive(true);
++
++    if (_main_loop == loop) { // else a newer run replaced this one, see PrefDialog::param_timer_expire()
++        _main_loop.reset();
++    }
++    if (process.cancelled()) {
++        return 0;
++    }
++    fileout.assign(process.take_stdout());
++    fileerr.assign(process.take_stderr());
++#else
+     int stdout_pipe, stderr_pipe, stdin_pipe;
+ 
+     GPid local_pid;
+@@ -872,7 +910,6 @@ int Script::execute(std::list<std::string> const &in_command, std::list<std::str
+     // extension can finish writing a file).
+     _main_loop = Glib::MainLoop::create();
+ 
+-    file_listener fileerr;
+     fileout.init(stdout_pipe, _main_loop);
+     fileerr.init(stderr_pipe, _main_loop);
+ 
+@@ -937,6 +974,7 @@ int Script::execute(std::list<std::string> const &in_command, std::list<std::str
+     if (pipe_diffs && lost_document) {
+         throw Inkscape::Extension::Output::lost_document{};
+     }
++#endif
+ 
+     Glib::ustring stderr_data = fileerr.string();
+     if (!stderr_data.empty()) {
+diff --git a/src/extension/implementation/script.h b/src/extension/implementation/script.h
+index 53439b9..94199f0 100644
+--- a/src/extension/implementation/script.h
++++ b/src/extension/implementation/script.h
+@@ -72,7 +72,7 @@ public:
+ 
+ private:
+     bool _canceled;
+-    Glib::Pid _pid;
++    Glib::Pid _pid{};
+     Glib::RefPtr<Glib::MainLoop> _main_loop;
+ 
+     void _change_extension(Inkscape::Extension::Extension *mod, ExecutionEnv *executionEnv, SPDocument *doc,
+@@ -117,6 +117,7 @@ private:
+         void init(int fd, Glib::RefPtr<Glib::MainLoop> main);
+         bool read(Glib::IOCondition condition);
+         Glib::ustring string () { return _string; };
++        void assign(std::string data) { _string = std::move(data); }
+         bool toFile(const Glib::ustring &name);
+         bool toFile(const std::string &name);
+     };
+diff --git a/src/extension/prefdialog/prefdialog.cpp b/src/extension/prefdialog/prefdialog.cpp
+index b1bc2c9..02e5fba 100644
+--- a/src/extension/prefdialog/prefdialog.cpp
++++ b/src/extension/prefdialog/prefdialog.cpp
+@@ -45,6 +45,11 @@ PrefDialog::PrefDialog (Glib::ustring name, Gtk::Widget * controls, Effect * eff
+     _button_preview(nullptr),
+     _effect(effect)
+ {
++#ifdef __EMSCRIPTEN__
++    // No window manager gives the keyboard back to the document window when the dialog closes
++    sp_transientize(*this);
++#endif
++
+     this->set_default_size(0,0);  // we want the window to be as small as possible instead of clobbering up space
+ 
+     auto hbox = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL);
+diff --git a/src/inkscape-application.cpp b/src/inkscape-application.cpp
+index 04c33b0..1c0b00e 100644
+--- a/src/inkscape-application.cpp
++++ b/src/inkscape-application.cpp
+@@ -1958,6 +1958,14 @@ void InkscapeApplication::init_extension_action_data() {
+             _effect_actions.emplace_back(action);
+             _effect_actions.emplace_back(action_noprefs);
+             _effect_actions.emplace_back(action_prefs);
++#ifdef __EMSCRIPTEN__
++            // Nobody can install a missing program later: show it in the menu instead of failing on use
++            if (effect->deactivated()) {
++                action->set_enabled(false);
++                action_noprefs->set_enabled(false);
++                action_prefs->set_enabled(false);
++            }
++#endif
+         }
+ 
+         if (effect->hidden_from_menu()) continue;

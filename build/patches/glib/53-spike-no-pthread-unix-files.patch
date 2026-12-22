@@ -1,0 +1,39 @@
+From 99c9e8f39e0a85ae1eae951fd503e03a88271f51 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser
+Date: Tue, 22 Dec 2026 00:45:02 +0100
+Subject: [PATCH 53/53] Emscripten: single-threaded build, unix files compile
+
+- Do not let Meson add -pthread.
+- g_unix_fd_query_path(): the Emscripten filesystem has /proc/self/fd.
+---
+ glib/glib-unix.c | 2 +-
+ meson.build      | 3 ++-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/glib/glib-unix.c b/glib/glib-unix.c
+index 24a20df..0cb1424 100644
+--- a/glib/glib-unix.c
++++ b/glib/glib-unix.c
+@@ -952,7 +952,7 @@ char *
+ g_unix_fd_query_path (int      fd,
+                       GError **error)
+ {
+-#if defined(__linux__) || defined(__sun) || defined(_AIX) || defined (__CYGWIN__)
++#if defined(__linux__) || defined(__sun) || defined(_AIX) || defined (__CYGWIN__) || defined (__EMSCRIPTEN__)
+   char *path;
+   char *proc_path;
+ 
+diff --git a/meson.build b/meson.build
+index 75bd4d0..a46687b 100644
+--- a/meson.build
++++ b/meson.build
+@@ -2139,7 +2139,8 @@ if host_system == 'windows' and not get_option('force_posix_threads')
+   glibconfig_conf.set('g_threads_impl_def', 'WIN32')
+   glib_conf.set('THREADS_WIN32', 1)
+ else
+-  thread_dep = dependency('threads')
++  # On Emscripten this would add -pthread (shared memory, COOP/COEP, workers)
++  thread_dep = host_system == 'emscripten' ? [] : dependency('threads')
+   threads_implementation = 'posix'
+   pthread_prefix = '''
+       #ifndef _GNU_SOURCE

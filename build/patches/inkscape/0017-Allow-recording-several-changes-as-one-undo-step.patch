@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 04:38:51 +0100
+Subject: [PATCH] Allow recording several changes as one undo step
+
+DocumentUndo::ScopedMerge adds what is recorded while it exists to a given
+step, as long as that is still the last one.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WmmQFrF3doWmpdRKgvgkm1
+---
+ src/document-undo.cpp | 33 ++++++++++++++++++++++++++++++++-
+ src/document-undo.h   | 34 ++++++++++++++++++++++++++++++----
+ src/event.h           |  4 ++++
+ 3 files changed, 66 insertions(+), 5 deletions(-)
+
+diff --git a/src/document-undo.cpp b/src/document-undo.cpp
+index 9f02846..60e9197 100644
+--- a/src/document-undo.cpp
++++ b/src/document-undo.cpp
+@@ -48,6 +48,7 @@
+ #include "document-undo.h"
+ 
+ #include <glibmm/ustring.h>                 // for ustring, operator==
++#include <utility>                          // for exchange
+ #include <vector>                           // for vector
+ 
+ #include "document.h"                       // for SPDocument
+@@ -196,11 +197,24 @@ void Inkscape::DocumentUndo::maybeDoneInternal(SPDocument *doc, gchar const *key
+         return;
+     }
+ 
++    auto const merge = !temporary && ScopedMerge::_current && ScopedMerge::_current->_document == doc
++                           ? ScopedMerge::_current
++                           : nullptr;
++    if (merge) {
++        key = nullptr;
++    }
++
+     bool expired = doc->undo_timer && std::chrono::steady_clock::now() - *doc->undo_timer > std::chrono::duration<double>(doc->action_expires);
+     if (key && !expired && !doc->actionkey.empty() && (doc->actionkey == key) && !doc->undo.empty()) {
+         doc->undo.back()->event = sp_repr_coalesce_log(doc->undo.back()->event, log);
++    } else if (merge && merge->_step && merge->_step == lastStep(doc)) {
++        doc->undo.back()->event = sp_repr_coalesce_log(doc->undo.back()->event, log);
+     } else {
+-        Inkscape::Event *event = new Inkscape::Event(log, event_description.c_str(), icon_name);
++        Inkscape::Event *event = new Inkscape::Event(
++            log, merge ? merge->_description : Glib::ustring(event_description.c_str()), icon_name);
++        if (merge) {
++            merge->_step = event->id;
++        }
+         doc->undo.push_back(event);
+         if (!temporary) {
+             doc->undoStackObservers.notifyUndoCommitEvent(event);
+@@ -236,6 +250,23 @@ void Inkscape::DocumentUndo::maybeDoneInternal(SPDocument *doc, gchar const *key
+     }
+ }
+ 
++unsigned long Inkscape::DocumentUndo::lastStep(SPDocument const *doc)
++{
++    return doc->undo.empty() ? 0 : doc->undo.back()->id;
++}
++
++Inkscape::DocumentUndo::ScopedMerge::ScopedMerge(SPDocument *document, unsigned long step, Glib::ustring description)
++    : _document(document)
++    , _step(step)
++    , _description(std::move(description))
++    , _outer(std::exchange(_current, this))
++{}
++
++Inkscape::DocumentUndo::ScopedMerge::~ScopedMerge()
++{
++    _current = _outer;
++}
++
+ void Inkscape::DocumentUndo::cancel(SPDocument *doc)
+ {
+     g_assert (doc != nullptr);
+diff --git a/src/document-undo.h b/src/document-undo.h
+index 2267a2a..7a12e44 100644
+--- a/src/document-undo.h
++++ b/src/document-undo.h
+@@ -12,10 +12,7 @@
+ 
+ #include "util-string/context-string.h" // ContextString
+ #include <glib.h>   // gboolean, gchar
+-
+-namespace Glib {
+-    class ustring;
+-}
++#include <glibmm/ustring.h>
+ 
+ class SPDocument;
+ 
+@@ -90,6 +87,35 @@ public:
+         }
+         ~ScopedInsensitive() { setUndoSensitive(m_doc, m_saved); }
+     };
++
++    /// Identifies the step that undo() would take back, 0 if there is none.
++    static unsigned long lastStep(SPDocument const *document);
++
++    /**
++     * RAII-style mechanism to record changes made at different times as one undo step.
++     *
++     * While it exists, everything recorded for the document goes to the step with the given id if that
++     * is still the last one, otherwise to a new step with the given description. step() tells which.
++     */
++    class ScopedMerge
++    {
++    public:
++        ScopedMerge(SPDocument *document, unsigned long step, Glib::ustring description);
++        ~ScopedMerge();
++
++        ScopedMerge(ScopedMerge const &) = delete;
++        ScopedMerge &operator=(ScopedMerge const &) = delete;
++
++        unsigned long step() const { return _step; }
++
++    private:
++        friend DocumentUndo;
++        SPDocument *_document;
++        unsigned long _step;
++        Glib::ustring _description;
++        ScopedMerge *_outer;
++        inline static ScopedMerge *_current = nullptr;
++    };
+ };
+ 
+ } // namespace Inkscape
+diff --git a/src/event.h b/src/event.h
+index f51386a..8769645 100644
+--- a/src/event.h
++++ b/src/event.h
+@@ -40,8 +40,12 @@ public:
+ 
+     XML::Event *event;
+     unsigned int type = 0;
++    unsigned long const id = ++last_id; // Never reused, unlike the address.
+     Glib::ustring description; // The description to use in the Undo dialog.
+     Glib::ustring icon_name;   // The icon to use in the Undo dialog.
++
++private:
++    inline static unsigned long last_id = 0;
+ };
+ 
+ } // namespace Inkscape

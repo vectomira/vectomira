@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 03:25:57 +0100
+Subject: [PATCH 13/15] broadway: don't reuse the same node twice in a frame
+
+A render node may appear several times in a frame: cached render nodes,
+such as the marks of Inkscape's rulers or an icon used by many widgets.
+In the next frame every appearance was sent as "reuse node N", so the
+browser moved the one element it had for N around, and then failed to
+insert another element next to it ("NotFoundError: The node before which
+the new node is to be inserted is not a child of this node"). After that
+the page never updated again.
+
+Reuse only the first appearance, and never a tree that contains another
+one. The assertion in broadway-output.c that checks for this is compiled
+out in release builds, and doesn't cover new trees with reused children.
+---
+ gsk/broadway/gskbroadwayrenderer.c | 65 ++++++++++++++++++++++++++++--
+ 1 file changed, 62 insertions(+), 3 deletions(-)
+
+diff --git a/gsk/broadway/gskbroadwayrenderer.c b/gsk/broadway/gskbroadwayrenderer.c
+index c0f060d..f288e7f 100644
+--- a/gsk/broadway/gskbroadwayrenderer.c
++++ b/gsk/broadway/gskbroadwayrenderer.c
+@@ -48,6 +48,7 @@ struct _GskBroadwayRenderer
+   GArray *nodes;              /* Owned by draw_contex */
+   GPtrArray *node_textures;   /* Owned by draw_contex */
+   GHashTable *node_lookup;
++  guint n_unrecorded;         /* Nodes sent this frame that are not in node_lookup */
+ 
+   /* Kept from last frame */
+   GHashTable *last_node_lookup;
+@@ -368,6 +369,31 @@ collect_reused_child_nodes (GskRenderer *renderer,
+     }
+ }
+ 
++/* The same render node may appear several times in a frame, for example the
++ * cached render node of an icon used by many widgets. In the browser each
++ * appearance is a separate element, and only one of them can be reused in
++ * the next frame.
++ */
++static gboolean
++node_is_in_frame (GskBroadwayRenderer *self,
++                  GskRenderNode       *node)
++{
++  GskRenderNode **children;
++  gsize n_children;
++
++  if (g_hash_table_contains (self->node_lookup, node))
++    return TRUE;
++
++  children = gsk_render_node_get_children (node, &n_children);
++  for (gsize i = 0; i < n_children; i++)
++    {
++      if (node_is_in_frame (self, children[i]))
++        return TRUE;
++    }
++
++  return FALSE;
++}
++
+ static gboolean
+ node_is_visible (GskRenderNode *node,
+                  graphene_rect_t *clip_bounds)
+@@ -413,7 +439,8 @@ add_new_node (GskRenderer *renderer,
+   guint32 id, old_id;
+ 
+   if (self->last_node_lookup &&
+-      (old_id = GPOINTER_TO_INT (g_hash_table_lookup (self->last_node_lookup, node))) != 0)
++      (old_id = GPOINTER_TO_INT (g_hash_table_lookup (self->last_node_lookup, node))) != 0 &&
++      !node_is_in_frame (self, node))
+     {
+       add_uint32 (self->nodes, BROADWAY_NODE_REUSE);
+       add_uint32 (self->nodes, old_id);
+@@ -436,10 +463,15 @@ add_new_node (GskRenderer *renderer,
+    * still reuse *this* node next frame, but we can't use the child that is
+    * partial, for example in a different place, because then it might see
+    * the partial region of the tree.
++   *
++   * If the node already appeared in this frame, the first one is recorded.
+    */
+-  if (!node_type_is_container (type) ||
+-      node_is_fully_visible (node, clip_bounds))
++  if ((!node_type_is_container (type) ||
++       node_is_fully_visible (node, clip_bounds)) &&
++      !g_hash_table_contains (self->node_lookup, node))
+     g_hash_table_insert (self->node_lookup, node, GINT_TO_POINTER(id));
++  else
++    self->n_unrecorded++;
+ 
+   add_uint32 (self->nodes, type);
+   add_uint32 (self->nodes, id);
+@@ -589,6 +621,13 @@ get_colorized_texture (GdkTexture *texture,
+ }
+ 
+ 
++static void
++gsk_broadway_renderer_add_node_content (GskRenderer *renderer,
++                                        GskRenderNode *node,
++                                        float offset_x,
++                                        float offset_y,
++                                        graphene_rect_t *clip_bounds);
++
+ /* Note: This tracks the offset so that we can convert
+  * the absolute coordinates of the GskRenderNodes to
+  * parent-relative which is what the dom uses, and
+@@ -605,6 +644,25 @@ gsk_broadway_renderer_add_node (GskRenderer *renderer,
+                                 float offset_x,
+                                 float offset_y,
+                                 graphene_rect_t *clip_bounds)
++{
++  GskBroadwayRenderer *self = GSK_BROADWAY_RENDERER (renderer);
++  gboolean was_in_frame = g_hash_table_contains (self->node_lookup, node);
++  guint n_unrecorded = self->n_unrecorded;
++
++  gsk_broadway_renderer_add_node_content (renderer, node, offset_x, offset_y, clip_bounds);
++
++  /* A tree with unrecorded nodes in it can't be reused as a whole: the ids that
++   * node_lookup has for those render nodes, if any, belong to a different place. */
++  if (!was_in_frame && self->n_unrecorded != n_unrecorded)
++    g_hash_table_remove (self->node_lookup, node);
++}
++
++static void
++gsk_broadway_renderer_add_node_content (GskRenderer *renderer,
++                                        GskRenderNode *node,
++                                        float offset_x,
++                                        float offset_y,
++                                        graphene_rect_t *clip_bounds)
+ {
+   GdkDisplay *display = gdk_surface_get_display (gsk_renderer_get_surface (renderer));
+   GdkBroadwayDisplay *broadway_display = GDK_BROADWAY_DISPLAY (display);
+@@ -976,6 +1034,7 @@ gsk_broadway_renderer_render (GskRenderer          *renderer,
+   GskBroadwayRenderer *self = GSK_BROADWAY_RENDERER (renderer);
+ 
+   self->node_lookup = g_hash_table_new (g_direct_hash, g_direct_equal);
++  self->n_unrecorded = 0;
+ 
+   gdk_draw_context_begin_frame_full (GDK_DRAW_CONTEXT (self->draw_context), NULL, GDK_MEMORY_U8, update_area, NULL);
+ 

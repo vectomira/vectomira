@@ -1,0 +1,735 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 01:05:57 +0100
+Subject: [PATCH 2/3] broadway: client, server and browser in one web page
+
+With GTK_BROADWAY_IN_PAGE, defined on Emscripten, the sockets between the
+application, gtk4-broadwayd and the browser are replaced with calls. See
+gdk/broadway/broadway-page.h.
+---
+ gdk/broadway/broadway-output.c    | 43 ++++++++++++++
+ gdk/broadway/broadway-page.h      | 47 ++++++++++++++++
+ gdk/broadway/broadway-server.c    | 86 +++++++++++++++++++++++++++-
+ gdk/broadway/broadwayd.c          | 84 +++++++++++++++++++++++++++-
+ gdk/broadway/gdkbroadway-server.c | 93 +++++++++++++++++++++++++++++++
+ gdk/broadway/meson.build          |  8 ++-
+ 6 files changed, 358 insertions(+), 3 deletions(-)
+ create mode 100644 gdk/broadway/broadway-page.h
+
+diff --git a/gdk/broadway/broadway-output.c b/gdk/broadway/broadway-output.c
+index 896b25f..b4595f3 100644
+--- a/gdk/broadway/broadway-output.c
++++ b/gdk/broadway/broadway-output.c
+@@ -7,6 +7,11 @@
+ 
+ #include "broadway-output.h"
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++#include <emscripten/emscripten.h>
++#include "broadway-page.h"
++#endif
++
+ //#define DEBUG_NODE_SENDING
+ //#define DEBUG_NODE_SENDING_REMOVE
+ 
+@@ -21,6 +26,7 @@ struct BroadwayOutput {
+   guint32 serial;
+ };
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static void
+ broadway_output_send_cmd (BroadwayOutput *output,
+                           gboolean fin, BroadwayWSOpCode code,
+@@ -53,6 +59,39 @@ broadway_output_send_cmd (BroadwayOutput *output,
+   g_output_stream_write_all (output->out, header, p, NULL, NULL, NULL);
+   g_output_stream_write_all (output->out, buf, count, NULL, NULL, NULL);
+ }
++#else
++EM_JS (int, broadway_page_js_open, (void), {
++  const page = globalThis.gtkBroadwayPage;
++  if (!page)
++    return 0;
++  const buffer = _gtk_broadway_page_input_buffer();
++  page.open((message) => {
++    HEAPU8.set(new Uint8Array(message), buffer);
++    _gtk_broadway_page_input(buffer, message.byteLength);
++  });
++  return 1;
++})
++
++/* The page keeps the data after this returns, hence the copy */
++EM_JS (void, broadway_page_js_output, (const void *buf, int count), {
++  globalThis.gtkBroadwayPage.receive(HEAPU8.slice(buf, buf + count).buffer);
++})
++
++gboolean
++broadway_page_open (void)
++{
++  return broadway_page_js_open ();
++}
++
++static void
++broadway_output_send_cmd (BroadwayOutput *output,
++                          gboolean fin, BroadwayWSOpCode code,
++                          const void *buf, gsize count)
++{
++  if (code == BROADWAY_WS_BINARY)
++    broadway_page_js_output (buf, count);
++}
++#endif
+ 
+ void broadway_output_pong (BroadwayOutput *output)
+ {
+@@ -81,7 +120,9 @@ broadway_output_new (GOutputStream *out, guint32 serial)
+ 
+   output = g_new0 (BroadwayOutput, 1);
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+   output->out = g_object_ref (out);
++#endif
+   output->buf = g_string_new ("");
+   output->serial = serial;
+ 
+@@ -91,7 +132,9 @@ broadway_output_new (GOutputStream *out, guint32 serial)
+ void
+ broadway_output_free (BroadwayOutput *output)
+ {
++#ifndef GTK_BROADWAY_IN_PAGE
+   g_object_unref (output->out);
++#endif
+   free (output);
+ }
+ 
+diff --git a/gdk/broadway/broadway-page.h b/gdk/broadway/broadway-page.h
+new file mode 100644
+index 0000000..b0fed9f
+--- /dev/null
++++ b/gdk/broadway/broadway-page.h
+@@ -0,0 +1,47 @@
++/* Broadway inside the web page (GTK_BROADWAY_IN_PAGE)
++ *
++ * The application, the server part of gtk4-broadwayd and the browser client
++ * share one page and one thread, so the two sockets of the usual setup are
++ * replaced with calls:
++ *
++ *   gdkbroadway-server.c -- broadwayd_page_client_request() --> broadwayd.c
++ *   gdkbroadway-server.c <-- _gdk_broadway_server_page_reply() -- broadwayd.c
++ *   broadway-server.c <-- gtk_broadway_page_input() -- page (JavaScript)
++ *   broadway-output.c -- broadway_page_output() --> page (JavaScript)
++ *
++ * Both directions towards the application only queue: replies and input are
++ * delivered from the main loop, never from inside a request.
++ *
++ * The page provides globalThis.gtkBroadwayPage:
++ *   open(send)       called once, before the first surface is created.
++ *                    send(ArrayBuffer) passes one input message to GTK. The
++ *                    page must send its size before open() returns.
++ *   receive(buffer)  an ArrayBuffer with commands for broadway.js. The page
++ *                    owns it.
++ */
++#pragma once
++
++#include <glib.h>
++
++#include "broadway-protocol.h"
++#include "broadway-server.h"
++
++typedef struct _BroadwayClient BroadwayClient;
++
++/* broadway-output.c */
++gboolean         broadway_page_open                 (void);
++
++/* broadway-server.c. Returns NULL if there is no page. */
++BroadwayServer * broadway_server_page_new           (void);
++
++/* broadwayd.c. Returns NULL if there is no page. */
++BroadwayClient * broadwayd_page_client_new          (gpointer               reply_data);
++void             broadwayd_page_client_set_texture  (BroadwayClient        *client,
++                                                     GBytes                *texture);
++void             broadwayd_page_client_request      (BroadwayClient        *client,
++                                                     BroadwayRequestBase   *request);
++
++/* gdkbroadway-server.c */
++void             _gdk_broadway_server_page_reply    (gpointer               reply_data,
++                                                     const BroadwayReply   *reply,
++                                                     gsize                  size);
+diff --git a/gdk/broadway/broadway-server.c b/gdk/broadway/broadway-server.c
+index 6f6d666..867e745 100644
+--- a/gdk/broadway/broadway-server.c
++++ b/gdk/broadway/broadway-server.c
+@@ -4,6 +4,12 @@
+ 
+ #include "broadway-output.h"
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++#include <arpa/inet.h>
++#include <emscripten/emscripten.h>
++#include "broadway-page.h"
++#endif
++
+ #include <glib.h>
+ #include <glib/gprintf.h>
+ #include "gdktypes.h"
+@@ -257,7 +263,9 @@ broadway_server_init (BroadwayServer *server)
+ {
+   BroadwaySurface *root;
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+   server->service = g_socket_service_new ();
++#endif
+   server->pointer_grab_surface_id = -1;
+   server->saved_serial = 1;
+   server->last_seen_time = 1;
+@@ -319,6 +327,7 @@ broadway_server_lookup_surface (BroadwayServer   *server,
+                               GINT_TO_POINTER (id));
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static void start (BroadwayInput *input);
+ 
+ static void
+@@ -339,6 +348,7 @@ broadway_input_free (BroadwayInput *input)
+   g_source_destroy (input->source);
+   g_free (input);
+ }
++#endif
+ 
+ static void
+ update_event_state (BroadwayServer *server,
+@@ -743,6 +753,7 @@ parse_input_message (BroadwayInput *input, const unsigned char *message)
+   queue_input_message (server, &msg);
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static inline void
+ hex_dump (guchar *data, gsize len)
+ {
+@@ -866,7 +877,7 @@ parse_input (BroadwayInput *input)
+       g_byte_array_remove_range (input->buffer, 0, data - buf + payload_len);
+     }
+ }
+-
++#endif
+ 
+ static gboolean
+ process_input_idle_cb (BroadwayServer *server)
+@@ -884,6 +895,7 @@ queue_process_input_at_idle (BroadwayServer *server)
+       g_idle_add_full (G_PRIORITY_DEFAULT, (GSourceFunc)process_input_idle_cb, server, NULL);
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static gboolean
+ broadway_server_read_all_input_nonblocking (BroadwayInput *input)
+ {
+@@ -929,6 +941,14 @@ broadway_server_read_all_input_nonblocking (BroadwayInput *input)
+   parse_input (input);
+   return TRUE;
+ }
++#else
++static gboolean
++broadway_server_read_all_input_nonblocking (BroadwayInput *input)
++{
++  /* gtk_broadway_page_input() has already parsed everything */
++  return TRUE;
++}
++#endif
+ 
+ static void
+ broadway_server_consume_all_input (BroadwayServer *server)
+@@ -942,6 +962,7 @@ broadway_server_consume_all_input (BroadwayServer *server)
+ }
+ 
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static gboolean
+ input_data_cb (GObject  *stream,
+                BroadwayInput *input)
+@@ -956,6 +977,7 @@ input_data_cb (GObject  *stream,
+ 
+   return TRUE;
+ }
++#endif
+ 
+ guint32
+ broadway_server_get_next_serial (BroadwayServer *server)
+@@ -1026,6 +1048,7 @@ broadway_server_roundtrip (BroadwayServer *server,
+     broadway_server_fake_roundtrip_reply (server, id, tag);
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static const char *
+ parse_line (const char *line, const char *key)
+ {
+@@ -1195,6 +1218,7 @@ start_input (HttpRequest *request)
+ 
+   g_strfreev (lines);
+ }
++#endif
+ 
+ static void
+ send_outstanding_roundtrips (BroadwayServer *server)
+@@ -1211,6 +1235,7 @@ send_outstanding_roundtrips (BroadwayServer *server)
+   server->outstanding_roundtrips = NULL;
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static void
+ start (BroadwayInput *input)
+ {
+@@ -1532,6 +1557,65 @@ broadway_server_on_unix_socket_new (char *address, GError **error)
+                     G_CALLBACK (handle_incoming_connection), NULL);
+   return server;
+ }
++#else
++static BroadwayServer *page_server;
++static guint32 page_input_buffer[64];
++
++/* Where JavaScript writes a message before calling gtk_broadway_page_input() */
++EMSCRIPTEN_KEEPALIVE void *
++gtk_broadway_page_input_buffer (void)
++{
++  return page_input_buffer;
++}
++
++/* One message from the page, as it would come out of the websocket. This may
++ * be called while GTK is sending output or is suspended in poll(), so it only
++ * queues the message; adding the idle wakes up the main loop.
++ */
++EMSCRIPTEN_KEEPALIVE void
++gtk_broadway_page_input (const guchar *message,
++                         gsize         len)
++{
++  g_return_if_fail (page_server != NULL);
++  g_return_if_fail (len <= sizeof (page_input_buffer));
++
++  parse_input_message (page_server->input, message);
++  queue_process_input_at_idle (page_server);
++}
++
++BroadwayServer *
++broadway_server_page_new (void)
++{
++  BroadwayServer *server;
++
++  g_return_val_if_fail (page_server == NULL, NULL);
++
++  server = g_object_new (BROADWAY_TYPE_SERVER, NULL);
++
++  server->input = g_new0 (BroadwayInput, 1);
++  server->input->server = server;
++  server->input->active = TRUE;
++
++  server->output = broadway_output_new (NULL, server->saved_serial);
++
++  page_server = server;
++  if (!broadway_page_open ())
++    {
++      page_server = NULL;
++      broadway_output_free (server->output);
++      g_free (server->input);
++      g_object_unref (server);
++      return NULL;
++    }
++
++  broadway_server_resync_surfaces (server);
++
++  /* The page has sent its size: use it for the first surface */
++  process_input_messages (server);
++
++  return server;
++}
++#endif
+ 
+ guint32
+ broadway_server_get_last_seen_time (BroadwayServer *server)
+diff --git a/gdk/broadway/broadwayd.c b/gdk/broadway/broadwayd.c
+index 4ca99b4..e73e640 100644
+--- a/gdk/broadway/broadwayd.c
++++ b/gdk/broadway/broadwayd.c
+@@ -19,8 +19,18 @@
+ 
+ #include "broadway-server.h"
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++#include "broadway-page.h"
++#endif
++
++#ifdef GTK_BROADWAY_IN_PAGE
++/* Linked into the application: don't pollute its namespace */
++static BroadwayServer *server;
++static GList *clients;
++#else
+ BroadwayServer *server;
+ GList *clients;
++#endif
+ 
+ static guint32 client_id_count = 1;
+ 
+@@ -47,7 +57,7 @@ typedef struct {
+   guint32 daemon_serial;
+ } BroadwaySerialMapping;
+ 
+-typedef struct  {
++typedef struct _BroadwayClient {
+   guint32 id;
+   GSocketConnection *connection;
+   GInputStream *in;
+@@ -58,8 +68,13 @@ typedef struct  {
+   guint disconnect_idle;
+   GList *fds;
+   GHashTable *textures;
++#ifdef GTK_BROADWAY_IN_PAGE
++  gpointer reply_data;
++  GBytes *texture; /* for the next UPLOAD_TEXTURE */
++#endif
+ } BroadwayClient;
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static void
+ close_fd (void *data)
+ {
+@@ -129,6 +144,7 @@ client_disconnect_in_idle (BroadwayClient *client)
+     client->disconnect_idle =
+       g_idle_add_full (G_PRIORITY_DEFAULT, (GSourceFunc)disconnect_idle_cb, client, NULL);
+ }
++#endif
+ 
+ static void
+ send_reply (BroadwayClient *client,
+@@ -137,18 +153,24 @@ send_reply (BroadwayClient *client,
+             gsize size,
+             guint32 type)
+ {
++#ifndef GTK_BROADWAY_IN_PAGE
+   GOutputStream *output;
++#endif
+ 
+   reply->base.size = size;
+   reply->base.in_reply_to = request ? request->base.serial : 0;
+   reply->base.type = type;
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++  _gdk_broadway_server_page_reply (client->reply_data, reply, size);
++#else
+   output = g_io_stream_get_output_stream (G_IO_STREAM (client->connection));
+   if (!g_output_stream_write_all (output, reply, size, NULL, NULL, NULL))
+     {
+       g_printerr ("can't write to client");
+       client_disconnect_in_idle (client);
+     }
++#endif
+ }
+ 
+ static void
+@@ -221,7 +243,9 @@ client_handle_request (BroadwayClient *client,
+   BroadwayReply reply;
+   guint32 before_serial, now_serial;
+   guint32 global_id;
++#ifndef GTK_BROADWAY_IN_PAGE
+   int fd;
++#endif
+ 
+   before_serial = broadway_server_get_next_serial (server);
+ 
+@@ -291,6 +315,13 @@ client_handle_request (BroadwayClient *client,
+       }
+       break;
+     case BROADWAY_REQUEST_UPLOAD_TEXTURE:
++#ifdef GTK_BROADWAY_IN_PAGE
++      global_id = broadway_server_upload_texture (server, client->texture);
++      g_clear_pointer (&client->texture, g_bytes_unref);
++      g_hash_table_replace (client->textures,
++                            GINT_TO_POINTER (request->upload_texture.id),
++                            GINT_TO_POINTER (global_id));
++#else
+       if (client->fds == NULL)
+         g_warning ("FD passing mismatch for texture upload %d", request->release_texture.id);
+       else
+@@ -336,6 +367,7 @@ client_handle_request (BroadwayClient *client,
+                                 GINT_TO_POINTER (request->release_texture.id),
+                                 GINT_TO_POINTER (global_id));
+         }
++#endif
+       break;
+     case BROADWAY_REQUEST_RELEASE_TEXTURE:
+       global_id = GPOINTER_TO_INT (g_hash_table_lookup (client->textures,
+@@ -403,6 +435,7 @@ client_handle_request (BroadwayClient *client,
+                                before_serial - 1);
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ #define INPUT_BUFFER_SIZE 8192
+ 
+ static gboolean
+@@ -634,6 +667,55 @@ main (int argc, char *argv[])
+   
+   return 0;
+ }
++#else
++BroadwayClient *
++broadwayd_page_client_new (gpointer reply_data)
++{
++  BroadwayClient *client;
++  BroadwayInputMsg ev = { {0} };
++
++  if (server == NULL)
++    server = broadway_server_page_new ();
++  if (server == NULL)
++    return NULL;
++
++  client = g_new0 (BroadwayClient, 1);
++  client->id = client_id_count++;
++  client->reply_data = reply_data;
++  client->textures = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, NULL);
++
++  clients = g_list_prepend (clients, client);
++
++  /* Send initial resize notify */
++  ev.base.type = BROADWAY_EVENT_SCREEN_SIZE_CHANGED;
++  ev.base.serial = broadway_server_get_next_serial (server) - 1;
++  ev.base.time = broadway_server_get_last_seen_time (server);
++  broadway_server_get_screen_size (server,
++                                   &ev.screen_resize_notify.width,
++                                   &ev.screen_resize_notify.height,
++                                   &ev.screen_resize_notify.scale);
++
++  broadway_events_got_input (&ev, client->id);
++
++  return client;
++}
++
++/* Takes ownership of texture */
++void
++broadwayd_page_client_set_texture (BroadwayClient *client,
++                                   GBytes         *texture)
++{
++  g_clear_pointer (&client->texture, g_bytes_unref);
++  client->texture = texture;
++}
++
++void
++broadwayd_page_client_request (BroadwayClient      *client,
++                               BroadwayRequestBase *request)
++{
++  client_handle_request (client, (BroadwayRequest *) request);
++}
++#endif
+ 
+ static gsize
+ get_event_size (int type)
+diff --git a/gdk/broadway/gdkbroadway-server.c b/gdk/broadway/gdkbroadway-server.c
+index 631c713..129c5be 100644
+--- a/gdk/broadway/gdkbroadway-server.c
++++ b/gdk/broadway/gdkbroadway-server.c
+@@ -15,8 +15,12 @@
+ 
+ #include <glib.h>
+ #include <glib/gprintf.h>
++#ifdef GTK_BROADWAY_IN_PAGE
++#include "broadway-page.h"
++#else
+ #include <gio/gunixsocketaddress.h>
+ #include <gio/gunixfdmessage.h>
++#endif
+ #include <stdlib.h>
+ #include <string.h>
+ #include <errno.h>
+@@ -40,10 +44,14 @@ struct _GdkBroadwayServer {
+ 
+   guint32 next_serial;
+   guint32 next_texture_id;
++#ifdef GTK_BROADWAY_IN_PAGE
++  BroadwayClient *client;
++#else
+   GSocketConnection *connection;
+ 
+   guint32 recv_buffer_size;
+   guint8 recv_buffer[1024];
++#endif
+ 
+   guint process_input_idle;
+   GList *incoming;
+@@ -54,7 +62,12 @@ struct _GdkBroadwayServerClass
+   GObjectClass parent_class;
+ };
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++static void process_input_messages (GdkBroadwayServer *server);
++static void queue_process_input_at_idle (GdkBroadwayServer *server);
++#else
+ static gboolean input_available_cb (gpointer stream, gpointer user_data);
++#endif
+ 
+ static GType gdk_broadway_server_get_type (void);
+ 
+@@ -94,6 +107,7 @@ _gdk_broadway_server_get_next_serial (GdkBroadwayServer *server)
+   return (gulong)server->next_serial;
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ GdkBroadwayServer *
+ _gdk_broadway_server_new (GdkDisplay *display,
+                           const char *display_name,
+@@ -220,6 +234,57 @@ gdk_broadway_server_send_message_with_size (GdkBroadwayServer *server, BroadwayR
+ 
+   return base->serial;
+ }
++#else
++GdkBroadwayServer *
++_gdk_broadway_server_new (GdkDisplay *display,
++                          const char *display_name,
++                          GError **error)
++{
++  GdkBroadwayServer *server;
++
++  server = g_object_new (GDK_TYPE_BROADWAY_SERVER, NULL);
++  server->display = display;
++  server->client = broadwayd_page_client_new (server);
++
++  if (server->client == NULL)
++    {
++      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
++                   "No globalThis.gtkBroadwayPage");
++      g_object_unref (server);
++      return NULL;
++    }
++
++  /* Learn the size of the page before the first surface is created */
++  process_input_messages (server);
++
++  return server;
++}
++
++/* This may be called in the middle of any request: only queue */
++void
++_gdk_broadway_server_page_reply (gpointer             reply_data,
++                                 const BroadwayReply *reply,
++                                 gsize                size)
++{
++  GdkBroadwayServer *server = reply_data;
++
++  server->incoming = g_list_append (server->incoming, g_memdup2 (reply, size));
++  queue_process_input_at_idle (server);
++}
++
++static guint32
++gdk_broadway_server_send_message_with_size (GdkBroadwayServer *server, BroadwayRequestBase *base,
++                                            gsize size, guint32 type, int fd)
++{
++  base->size = size;
++  base->type = type;
++  base->serial = server->next_serial++;
++
++  broadwayd_page_client_request (server->client, base);
++
++  return base->serial;
++}
++#endif
+ 
+ #define gdk_broadway_server_send_message(_server, _msg, _type) \
+   gdk_broadway_server_send_message_with_size(_server, (BroadwayRequestBase *)&_msg, sizeof (_msg), _type, -1)
+@@ -227,6 +292,7 @@ gdk_broadway_server_send_message_with_size (GdkBroadwayServer *server, BroadwayR
+ #define gdk_broadway_server_send_fd_message(_server, _msg, _type, _fd)      \
+   gdk_broadway_server_send_message_with_size(_server, (BroadwayRequestBase *)&_msg, sizeof (_msg), _type, _fd)
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static void
+ parse_all_input (GdkBroadwayServer *server)
+ {
+@@ -306,6 +372,7 @@ read_some_input_nonblocking (GdkBroadwayServer *server)
+ 
+   server->recv_buffer_size += res;
+ }
++#endif
+ 
+ static BroadwayReply *
+ find_response_by_serial (GdkBroadwayServer *server, guint32 serial)
+@@ -365,6 +432,7 @@ queue_process_input_at_idle (GdkBroadwayServer *server)
+       g_idle_add_full (G_PRIORITY_DEFAULT, (GSourceFunc)process_input_idle_cb, server, NULL);
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static gboolean
+ input_available_cb (gpointer stream, gpointer user_data)
+ {
+@@ -377,6 +445,7 @@ input_available_cb (gpointer stream, gpointer user_data)
+ 
+   return G_SOURCE_CONTINUE;
+ }
++#endif
+ 
+ static BroadwayReply *
+ gdk_broadway_server_wait_for_reply (GdkBroadwayServer *server,
+@@ -393,8 +462,13 @@ gdk_broadway_server_wait_for_reply (GdkBroadwayServer *server,
+           break;
+         }
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++      /* The request has already been handled */
++      g_error ("No reply to Broadway request %u", serial);
++#else
+       read_some_input_blocking (server);
+       parse_all_input (server);
++#endif
+     }
+ 
+   queue_process_input_at_idle (server);
+@@ -569,6 +643,7 @@ _gdk_broadway_server_surface_set_modal_hint (GdkBroadwayServer *server,
+ 				    BROADWAY_REQUEST_SET_MODAL_HINT);
+ }
+ 
++#ifndef GTK_BROADWAY_IN_PAGE
+ static int
+ open_shared_memory (void)
+ {
+@@ -660,7 +735,25 @@ gdk_broadway_server_upload_texture (GdkBroadwayServer *server,
+ 
+   return id;
+ }
++#else
++guint32
++gdk_broadway_server_upload_texture (GdkBroadwayServer *server,
++                                    GdkTexture        *texture)
++{
++  BroadwayRequestUploadTexture msg;
+ 
++  msg.id = server->next_texture_id++;
++  msg.offset = 0;
++  msg.size = 0;
++
++  broadwayd_page_client_set_texture (server->client,
++                                     gdk_texture_save_to_png_bytes (texture));
++  gdk_broadway_server_send_message (server, msg,
++                                    BROADWAY_REQUEST_UPLOAD_TEXTURE);
++
++  return msg.id;
++}
++#endif
+ 
+ void
+ gdk_broadway_server_release_texture (GdkBroadwayServer *server,
+diff --git a/gdk/broadway/meson.build b/gdk/broadway/meson.build
+index 84fff7e..5f8ab65 100644
+--- a/gdk/broadway/meson.build
++++ b/gdk/broadway/meson.build
+@@ -51,13 +51,19 @@ broadwayjs_h = custom_target('broadwayjs.h',
+   ],
+ )
+ 
++gdk_broadway_cargs = []
++if host_machine.system() == 'emscripten'
++  # Broadway client, server and browser in one web page, see broadway-page.h
++  gdk_broadway_cargs += '-DGTK_BROADWAY_IN_PAGE'
++endif
++
+ libgdk_broadway = static_library('gdk-broadway',
+   sources: [ clienthtml_h, broadwayjs_h, gdk_broadway_sources, gdk_gen_headers ],
+   include_directories: [confinc, gdkinc],
+   c_args: [
+     '-DGTK_COMPILATION',
+     '-DG_LOG_DOMAIN="Gdk"',
+-  ] + common_cflags,
++  ] + gdk_broadway_cargs + common_cflags,
+   dependencies: [gdk_deps, gdk_broadway_deps],
+ )
+ 

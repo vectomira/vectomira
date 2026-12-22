@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 01:09:55 +0100
+Subject: [PATCH 3/3] main: don't require HarfBuzz built with GLib
+
+hb_glib_script_to_script() does just this conversion.
+---
+ gtk/gtkmain.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/gtk/gtkmain.c b/gtk/gtkmain.c
+index 8482723..21877be 100644
+--- a/gtk/gtkmain.c
++++ b/gtk/gtkmain.c
+@@ -46,7 +46,7 @@
+ #include <windows.h>
+ #endif
+ 
+-#include <hb-glib.h>
++#include <hb.h>
+ 
+ #include <glib/gi18n-lib.h>
+ 
+@@ -871,7 +871,7 @@ gtk_get_locale_direction (void)
+         {
+           hb_script_t script;
+ 
+-          script = hb_glib_script_to_script ((GUnicodeScript) scripts[i]);
++          script = hb_script_from_iso15924_tag (g_unicode_script_to_iso15924 ((GUnicodeScript) scripts[i]));
+ 
+           switch (hb_script_get_horizontal_direction (script))
+             {

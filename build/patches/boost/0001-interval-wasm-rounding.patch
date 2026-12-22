@@ -1,0 +1,141 @@
+Boost.Interval: arrotondamento direzionale in WebAssembly.
+wasm arrotonda solo al piu' vicino; Boost si ferma con "Please specify rounding control mechanism".
+fesetround() di Emscripten non fa nulla: attivare la via C99 darebbe intervalli sbagliati in silenzio.
+Patch nostra, licenza BSL-1.0 come Boost. Serve a lib2geom (arithmetic-interval.h).
+
+diff -urN a/boost/numeric/interval/detail/wasm_rounding.hpp b/boost/numeric/interval/detail/wasm_rounding.hpp
+--- a/boost/numeric/interval/detail/wasm_rounding.hpp	1970-01-01 01:00:00.000000000 +0100
++++ b/boost/numeric/interval/detail/wasm_rounding.hpp	2026-12-22 02:20:31.651548900 +0100
+@@ -0,0 +1,108 @@
++/* Boost interval/detail/wasm_rounding.hpp
++ *
++ * WebAssembly has a single rounding mode, to nearest. The directed roundings
++ * are derived from the exact error of the result rounded to nearest, so the
++ * bounds are the ones that a hardware rounding mode would give. Only results
++ * close to underflow, where that error is not representable, are widened by
++ * one step in every case (never across zero).
++ *
++ * Distributed under the Boost Software License, Version 1.0.
++ * (See http://www.boost.org/LICENSE_1_0.txt)
++ */
++
++#ifndef BOOST_NUMERIC_INTERVAL_DETAIL_WASM_ROUNDING_HPP
++#define BOOST_NUMERIC_INTERVAL_DETAIL_WASM_ROUNDING_HPP
++
++#include <cmath>
++#include <limits>
++
++namespace boost {
++namespace numeric {
++namespace interval_lib {
++namespace detail {
++
++template<class T>
++struct wasm_rounded_arith: rounded_arith_exact<T>
++{
++  typedef std::numeric_limits<T> limits;
++
++  // r is the result rounded to nearest, err has the sign of (exact - r)
++  static T up(const T& r, const T& err, bool finite_args)
++  {
++    if (std::isinf(r))
++      return (r < 0 && finite_args) ? -(limits::max)() : r;
++    return err > 0 ? std::nextafter(r, limits::infinity()) : r;
++  }
++  static T down(const T& r, const T& err, bool finite_args)
++  { return -up(-r, -err, finite_args); }
++
++  // Below this magnitude the error of a product may be subnormal, hence inexact
++  static bool tiny(const T& x)
++  { return std::fabs(x) < std::ldexp((limits::min)(), limits::digits + 1); }
++  static bool finite(const T& x, const T& y)
++  { return std::isfinite(x) && std::isfinite(y); }
++
++  static T add_err(const T& x, const T& y, const T& s)
++  { const T b = s - x; return (x - (s - b)) + (y - b); }
++  // dir is the sign to assume when the error cannot be computed
++  static T mul_err(const T& x, const T& y, const T& p, int dir)
++  {
++    if (x == 0 || y == 0) return 0;
++    if (p == 0) return (x < 0) == (y < 0) ? T(1) : T(-1);
++    return tiny(p) ? T(dir) : std::fma(x, y, -p);
++  }
++  static T div_err(const T& x, const T& y, const T& q, int dir)
++  {
++    if (x == 0 || std::isinf(y)) return x == 0 ? T(0) : T(dir);
++    if (q == 0) return (x < 0) == (y < 0) ? T(1) : T(-1);
++    if (tiny(x) || tiny(q)) return T(dir);
++    const T r = std::fma(-q, y, x);
++    return y < 0 ? -r : r;
++  }
++  static T sqrt_err(const T& x, const T& q, int dir)
++  {
++    if (x == 0 || std::isinf(x)) return 0;
++    return tiny(x) ? T(dir) : std::fma(-q, q, x);
++  }
++
++  template<class U> T conv_down(U const &v)
++  { const T r = T(v); return down(r, sign((long double)v - (long double)r), true); }
++  template<class U> T conv_up  (U const &v)
++  { const T r = T(v); return up(r, sign((long double)v - (long double)r), true); }
++  T add_down(const T& x, const T& y) { const T r = x + y; return down(r, add_err(x, y, r), finite(x, y)); }
++  T add_up  (const T& x, const T& y) { const T r = x + y; return up(r, add_err(x, y, r), finite(x, y)); }
++  T sub_down(const T& x, const T& y) { return add_down(x, -y); }
++  T sub_up  (const T& x, const T& y) { return add_up(x, -y); }
++  T mul_down(const T& x, const T& y) { const T r = x * y; return down(r, mul_err(x, y, r, -1), finite(x, y)); }
++  T mul_up  (const T& x, const T& y) { const T r = x * y; return up(r, mul_err(x, y, r, 1), finite(x, y)); }
++  T div_down(const T& x, const T& y) { const T r = x / y; return down(r, div_err(x, y, r, -1), finite(x, y) && y != 0); }
++  T div_up  (const T& x, const T& y) { const T r = x / y; return up(r, div_err(x, y, r, 1), finite(x, y) && y != 0); }
++  T sqrt_down(const T& x) { const T r = std::sqrt(x); return down(r, sqrt_err(x, r, -1), true); }
++  T sqrt_up  (const T& x) { const T r = std::sqrt(x); return up(r, sqrt_err(x, r, 1), true); }
++
++private:
++  static T sign(long double d) { return d > 0 ? T(1) : d < 0 ? T(-1) : T(0); }
++};
++
++} // namespace detail
++
++template<>
++struct rounded_math<float>
++  : save_state_nothing<detail::wasm_rounded_arith<float> >
++{};
++
++template<>
++struct rounded_math<double>
++  : save_state_nothing<detail::wasm_rounded_arith<double> >
++{};
++
++template<>
++struct rounded_math<long double>
++  : save_state_nothing<detail::wasm_rounded_arith<long double> >
++{};
++
++} // namespace interval_lib
++} // namespace numeric
++} // namespace boost
++
++#endif // BOOST_NUMERIC_INTERVAL_DETAIL_WASM_ROUNDING_HPP
+diff -urN a/boost/numeric/interval/hw_rounding.hpp b/boost/numeric/interval/hw_rounding.hpp
+--- a/boost/numeric/interval/hw_rounding.hpp	2026-12-22 02:12:01.206983000 +0100
++++ b/boost/numeric/interval/hw_rounding.hpp	2026-12-22 02:12:01.310845900 +0100
+@@ -15,6 +15,13 @@
+ #include <boost/numeric/interval/rounding.hpp>
+ #include <boost/numeric/interval/rounded_arith.hpp>
+ 
++#if defined(__wasm__)
++
++// no rounding modes: rounded_math is specialized there
++#  include <boost/numeric/interval/detail/wasm_rounding.hpp>
++
++#else
++
+ #define BOOST_NUMERIC_INTERVAL_NO_HARDWARE
+ 
+ // define appropriate specialization of rounding_control for built-in types
+@@ -70,4 +77,6 @@
+ } // namespace numeric
+ } // namespace boost
+ 
++#endif // __wasm__
++
+ #endif // BOOST_NUMERIC_INTERVAL_HW_ROUNDING_HPP

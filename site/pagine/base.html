@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{titolo}}</title>
+<meta name="description" content="{{descrizione}}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffc61a" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d2150" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://{{dominio}}{{p}}/{{slug}}">
+{{{alternate}}}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{nome}}">
+<meta property="og:title" content="{{titolo}}">
+<meta property="og:description" content="{{descrizione}}">
+<meta property="og:url" content="https://{{dominio}}{{p}}/{{slug}}">
+<meta property="og:locale" content="{{ogLocale}}">
+<meta property="og:locale:alternate" content="{{ogLocaleAltra}}">
+<meta property="og:image" content="https://{{dominio}}{{a:anteprima.png}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{t:immagine}}">
+<meta name="twitter:card" content="summary_large_image">
+{{{icone}}}
+<link rel="stylesheet" href="{{a:stile.css}}">
+{{{strutturati}}}<script type="module" src="{{a:sito.js}}"></script>
+</head>
+<body class="pagina-{{pagina}}">
+<a class="salta" href="#contenuto">{{t:salta}}</a>
+<header class="testata">
+  <a class="marchio" href="{{p}}/"><img src="{{a:segno.svg}}" width="30" height="30" alt=""><span>{{nome}}</span>{{{provvisorio}}}</a>
+  <nav class="principale" aria-label="{{t:navEtichetta}}">
+    <a href="{{p}}/extensions/"{{{qui:extensions}}}>{{t:extensions}}</a>
+    <a href="{{p}}/assistant/"{{{qui:assistant}}}>{{t:assistant}}</a>
+    <a href="{{p}}/pricing/"{{{qui:pricing}}}>{{t:pricing}}</a>
+    <a href="{{p}}/faq/"{{{qui:faq}}}>{{t:faq}}</a>
+  </nav>
+  <nav class="lingue" aria-label="{{t:linguaEtichetta}}">{{{lingue}}}</nav>
+</header>
+<main id="contenuto" tabindex="-1">
+{{{corpo}}}
+</main>
+<footer class="piede">
+  <p class="avviso-marchio">{{{avviso}}}</p>
+  <nav aria-label="{{t:piedeProdotto}}">
+    <a href="{{p}}/app/">{{t:apri}}</a>
+    <a href="{{p}}/extensions/">{{t:extensions}}</a>
+    <a href="{{p}}/assistant/">{{t:assistant}}</a>
+    <a href="{{p}}/pricing/">{{t:pricing}}</a>
+  </nav>
+  <nav aria-label="{{t:piedeProgetto}}">
+    <a href="{{p}}/faq/">{{t:faq}}</a>
+    <a href="{{p}}/browsers/">{{t:browsers}}</a>
+    <a href="{{p}}/licenses/">{{t:licenses}}</a>
+    <a href="{{p}}/privacy/">{{t:privacy}}</a>
+    <a href="mailto:{{contatto}}">{{t:contattoEtichetta}}</a>
+  </nav>
+</footer>
+<aside class="suggerimento" id="suggerimento" lang="{{altraLang}}" aria-labelledby="testo-suggerimento" hidden>
+  <span id="testo-suggerimento">{{altra:suggerimento}}</span>
+  <a href="{{altraP}}/{{slug}}" hreflang="{{altraLang}}" data-lingua="{{altraCodice}}">{{altra:suggerimentoVai}}</a>
+  <button type="button">{{altra:chiudi}}</button>
+</aside>
+</body>
+</html>

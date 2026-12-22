@@ -1,0 +1,18 @@
+<!--{"titolo":"Supported browsers: {{nome}}","descrizione":"Which browsers can run {{nome}}, and why."}-->
+<h1>Supported browsers</h1>
+<p class="guida">Use Chrome or Edge, version 137 or later, on a computer with a mouse and keyboard.</p>
+<table>
+  <thead><tr><th scope="col">Browser</th><th scope="col">Has JSPI</th><th scope="col">Tested by us</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Chrome, Edge and other Chromium browsers</th><td>From version 137</td><td>Yes, with Chromium 161</td></tr>
+    <tr><th scope="row">Firefox</th><td>From version 153</td><td>Not yet</td></tr>
+    <tr><th scope="row">Safari</th><td>From version 27</td><td>Not yet</td></tr>
+  </tbody>
+</table>
+<p>The version numbers come from <a href="https://github.com/mdn/browser-compat-data">MDN’s compatibility data</a>, read on 22 December 2026.</p>
+<h2>Why a recent browser</h2>
+<p>The program is written in C and C++ and compiled to WebAssembly. It expects to stop and wait for the next click or key press. WebAssembly JSPI is the browser feature that lets it wait without freezing the page. If your browser doesn’t have it, the app page says so before downloading anything.</p>
+<h2>Phones and tablets</h2>
+<p>The interface is made for a large screen, a mouse and a keyboard. It isn’t adapted to touch screens.</p>
+<h2>Download size</h2>
+<p>{{#editor=anteprima-tecnica}}The preview{{/}}{{#editor=disponibile}}The editor{{/}} is a {{mb}} MB download, {{mbGrezzi}} MB once unpacked. The browser normally keeps a copy for your next visit.</p>

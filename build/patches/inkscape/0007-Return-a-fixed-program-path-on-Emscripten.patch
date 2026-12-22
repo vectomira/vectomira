@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 02:31:01 +0100
+Subject: [PATCH] Return a fixed program path on Emscripten
+
+A null path reached g_path_get_dirname() and std::string.
+---
+ src/path-prefix.cpp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/path-prefix.cpp b/src/path-prefix.cpp
+index 6715afd..09292b3 100644
+--- a/src/path-prefix.cpp
++++ b/src/path-prefix.cpp
+@@ -241,6 +241,9 @@ char const *get_program_name()
+        } else {
+            g_warning("get_program_name() - sysctl failed");
+        }      
++#elif defined(__EMSCRIPTEN__)
++        // There is no executable file; this is where it would be in the virtual file system.
++        program_name = g_strdup("/usr/bin/inkscape");
+ #else
+ #warning get_program_name() - no known way to obtain executable name on this platform
+         g_info("get_program_name() - no known way to obtain executable name on this platform");

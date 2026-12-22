@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="it"><meta charset="utf-8"><title>Estensioni di Inkscape con Pyodide</title>
+<style>
+body{font:14px system-ui;margin:16px;background:#f4f4f2;color:#222}
+form{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+#parametri label{display:inline-flex;gap:4px;margin:2px 10px 2px 0;font-size:12px}
+#parametri input,#parametri select{font:12px system-ui;max-width:12em}
+main{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+figure{margin:0;background:#fff;border:1px solid #ccc;padding:8px}figure img{width:100%;height:auto;display:block}
+pre{white-space:pre-wrap;background:#fff;border:1px solid #ccc;padding:8px;font-size:12px}
+</style>
+<form id="modulo">
+  <select id="estensione" aria-label="Estensione"><option value="">Carica l'elenco...</option></select>
+  <select id="svg" aria-label="Documento"><option>semplice</option><option>composto</option></select>
+  <input id="selezione" placeholder="id selezionati, separati da spazi" size="32" aria-label="Selezione">
+  <button>Esegui</button><button type="button" id="annulla">Annulla</button>
+  <div id="parametri"></div>
+</form>
+<main><figure><figcaption>Prima</figcaption><img id="prima" alt="Documento di partenza"></figure>
+<figure><figcaption>Dopo</figcaption><img id="dopo" alt="Risultato"></figure></main>
+<pre id="stato">Pyodide non ancora scaricato: parte al primo uso.</pre>
+<script type="module">
+import ponte, { Ponte, eseguiEstensione } from './estensioni.mjs';
+Object.assign(window, { ponte, Ponte, eseguiEstensione });
+const $ = (id) => document.getElementById(id);
+const mostra = (img, svg) => { img.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); return img.decode(); };
+let elenco = [];
+const documento = () => fetch(`svg/${$('svg').value}.svg`).then((r) => r.text());
+async function caricaElenco() {
+  if (elenco.length) return;
+  $('stato').textContent = 'Scarico e avvio Pyodide...';
+  const { tempi } = await ponte.avvia();
+  elenco = (await ponte.catalogo()).filter((e) => e.tipo === 'effect');
+  $('estensione').replaceChildren(...elenco.map((e) => new Option(e.nome, e.file)));
+  $('stato').textContent = `Avvio: ${JSON.stringify(tempi)}`;
+  parametri();
+}
+function parametri() {
+  const e = elenco.find((x) => x.file === $('estensione').value);
+  $('parametri').replaceChildren(...(e?.parametri ?? []).filter((p) => !p.nascosto && p.tipo !== 'notebook').map((p) => {
+    const l = document.createElement('label');
+    const c = p.scelte ? document.createElement('select') : document.createElement('input');
+    if (p.scelte) c.append(...p.scelte.map((s) => new Option(s, s)));
+    c.name = p.nome; c.value = p.valore;
+    l.append(p.testo ?? p.nome, c);
+    return l;
+  }));
+}
+$('estensione').onpointerdown = caricaElenco;
+$('estensione').onchange = parametri;
+$('svg').onchange = async () => mostra($('prima'), await documento());
+$('annulla').onclick = () => ponte.annulla();
+$('modulo').onsubmit = async (ev) => {
+  ev.preventDefault();
+  try {
+    await caricaElenco();
+    const svg = await documento();
+    const r = await eseguiEstensione($('estensione').value, {
+      parametri: Object.fromEntries([...$('parametri').querySelectorAll('[name]')].map((c) => [c.name, c.value])),
+      selezione: $('selezione').value.split(/\s+/).filter(Boolean), documento: '/documento/prova.svg',
+    }, svg);
+    if (r.svgUscita) await mostra($('dopo'), r.svgUscita);
+    $('stato').textContent = `codice ${r.codiceUscita}, ${r.tempoMs} ms, ${r.byteUscita} byte\n${r.stderr}`;
+  } catch (e) { $('stato').textContent = e.annullata ? 'Annullata.' : String(e); }
+};
+mostra($('prima'), await documento());
+document.body.dataset.pronta = 'si';
+</script></html>

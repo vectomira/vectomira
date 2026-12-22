@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="100" viewBox="0 0 300 100" id="svg1">
+  <!-- Inkscape riscrive i percorsi relativi rispetto alla cartella del file temporaneo (/tmp) -->
+  <image id="esterna" x="10" y="10" width="80" height="80" xlink:href="../documento/img/green.png"/>
+</svg>

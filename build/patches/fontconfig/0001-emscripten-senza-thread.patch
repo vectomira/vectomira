@@ -1,0 +1,14 @@
+Spike GTK4 nel browser: su Emscripten Meson traduce dependency('threads') in -pthread;
+lo spike e' single thread, quindi la dipendenza va esclusa.
+
+--- a/meson.build
++++ b/meson.build
+@@ -381,7 +381,7 @@
+   endif
+ endif
+ 
+-if host_machine.system() != 'windows'
++if host_machine.system() not in ['windows', 'emscripten']
+   thread_dep = dependency('threads')
+   conf.set('HAVE_PTHREAD', 1)
+   deps += [thread_dep]

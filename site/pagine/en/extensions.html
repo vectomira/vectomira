@@ -1,0 +1,19 @@
+<!--{"titolo":"Extensions: {{nome}}","descrizione":"{{estOk}} of the {{estTotale}} extensions bundled with Inkscape completed our browser test. The full list by category, and what stops the others."}-->
+<h1>Extensions</h1>
+<p class="guida">Inkscape comes with {{estTotale}} extensions. {{estOk}} of them completed our test in a browser, running their original Python code.</p>
+<p>{{#estensioni=dimostrazione}}The test ran on its own page, outside the editor. The extensions will arrive with the editor, so you can’t use them on this site yet.{{/}}{{#estensioni=disponibile}}They are in the editor’s Extensions menu, and in its open and save dialogs. The first one you use downloads the Python runtime, about {{mbPython}} MB.{{/}}</p>
+<h2>How we tested</h2>
+<p>Each extension ran on at least one test document in Chromium 161, with Pyodide, a version of Python made for browsers. “Completed” means it changed the drawing, or produced a valid file, without an error. It doesn’t mean we tried every option on every kind of drawing.</p>
+{{#estensioni=disponibile}}<p>That test ran outside the editor. We then tried the {{estEffetti}} extensions that work on an open drawing from inside the editor, with the same documents: {{estEffettiOk}} completed.</p>
+{{/}}<h2>The {{estOk}} that completed the test</h2>
+<p>Names are the ones shown in Inkscape’s menus.</p>
+{{{estCategorie}}}
+<h2>The other {{estAltre}}</h2>
+<div class="largo" tabindex="0" role="region" aria-label="Extensions that did not complete the test">
+<table class="motivi">
+  <thead><tr><th scope="col">Reason</th><th scope="col">Extensions</th></tr></thead>
+  <tbody>{{{estMotivi}}}</tbody>
+</table>
+</div>
+<h2>Extensions from other sources</h2>
+<p>We have only tested the ones that come with Inkscape. An extension that opens its own GTK window won’t work, because the Python library for GTK isn’t available in the browser.</p>

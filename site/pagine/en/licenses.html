@@ -1,0 +1,32 @@
+<!--{"titolo":"Source and licences: {{nome}}","descrizione":"Where to get the source code of {{nome}}, and the licence of every component."}-->
+<h1>Source and licences</h1>
+<p class="guida">{{nome}} is made of free software. You may use, study, change and share it.</p>
+<h2>Get the source</h2>
+<p>The <a href="{{repository}}">source repository</a> holds everything needed to rebuild the program this site serves: our own code, our changes to each library, and the build scripts that fetch the original releases listed below.</p>
+<p>If you can’t get it from there, write to <a href="mailto:{{contatto}}">{{contatto}}</a> and we will send it to you.</p>
+<h2>The editor</h2>
+<p>{{{avviso}}}</p>
+<p>Most Inkscape code is under the GNU GPL, version 2 or later, and the complete program is covered by the <a href="/licenses/gpl-3.txt">GNU GPL, version 3</a> or later. {{#editor=anteprima-tecnica}}The preview doesn’t contain Inkscape code yet. When it does, Inkscape and the libraries it brings will be added to this list.{{/}}</p>
+<p>Inkscape is a trademark of Software Freedom Conservancy, Inc. We use the name only to say where the code comes from.</p>
+<h2>{{#editor=anteprima-tecnica}}What the preview contains{{/}}{{#editor=disponibile}}What the program contains{{/}}</h2>
+<div class="largo" tabindex="0" role="region" aria-label="Components">
+<table>
+  <thead><tr><th scope="col">Component</th><th scope="col">Version</th><th scope="col">Licence</th><th scope="col">Changed by us</th></tr></thead>
+  <tbody>{{{componenti}}}</tbody>
+</table>
+</div>
+<p>Each component name links to its original source. We modified the components marked “Yes” in December 2026 so that they run in a browser. Those changes are under each library’s own licence. Parts of this software are copyright © The FreeType Project (<a href="https://freetype.org/">freetype.org</a>). All rights reserved.</p>
+<h2>Python and the extensions</h2>
+<p>{{#estensioni=dimostrazione}}The preview doesn’t include these yet. They are the versions we used for the <a href="/extensions/">extension test</a>, and will be delivered with the editor.{{/}}{{#estensioni=disponibile}}These are downloaded the first time you use an <a href="/extensions/">extension</a>.{{/}} The extensions are under the GNU GPL, version 2 or later. Some of the libraries they use, such as scour, are under the Apache License 2.0, which is compatible with version 3 of the GPL but not with version 2. The combined program is therefore under the GPL, version 3 or later.</p>
+<div class="largo" tabindex="0" role="region" aria-label="Python components">
+<table>
+  <thead><tr><th scope="col">Component</th><th scope="col">Version</th><th scope="col">Licence</th><th scope="col">Changed by us</th></tr></thead>
+  <tbody>{{{componentiPython}}}</tbody>
+</table>
+</div>
+<h2>Pictures and text on this site</h2>
+<p>The bird and the icons are our own drawings. The pictures in the extension section are what Inkscape’s extensions produced from that bird.</p>
+{{#editor=disponibile}}<h2>Chinese font and translations</h2>
+<p>The Chinese font is Noto Sans SC, under the <a href="/licenses/ofl-1.1.txt">SIL Open Font License 1.1</a>. We serve the original file and a smaller one with the most common characters. The Chinese interface texts come from the Inkscape and GTK sources.</p>
+{{/}}<h2>No warranty</h2>
+<p>This software is distributed in the hope that it will be useful, but without any warranty; without even the implied warranty of merchantability or fitness for a particular purpose. The licence texts have the details.</p>

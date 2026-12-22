@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 05:49:45 +0100
+Subject: [PATCH] Collect garbage at safe points of the main loop on Emscripten
+
+In WebAssembly the collector does not see pointers held in local variables or
+on a suspended stack, so automatic collection can free live nodes. Turn it off
+and collect from a timer of the outermost main loop instead.
+---
+ src/inkgc/CMakeLists.txt     |  1 +
+ src/inkgc/gc-safe-point.h    | 42 +++++++++++++++++++++++++++++
+ src/inkgc/gc.cpp             | 51 ++++++++++++++++++++++++++++++++++++
+ src/inkscape-application.cpp |  9 ++++++-
+ src/page-api.cpp             | 18 +++++++++++++
+ 5 files changed, 120 insertions(+), 1 deletion(-)
+ create mode 100644 src/inkgc/gc-safe-point.h
+
+diff --git a/src/inkgc/CMakeLists.txt b/src/inkgc/CMakeLists.txt
+index 2e71b12..832250c 100644
+--- a/src/inkgc/CMakeLists.txt
++++ b/src/inkgc/CMakeLists.txt
+@@ -8,4 +8,5 @@ target_sources(inkscape_base PRIVATE
+ 	gc-alloc.h
+ 	gc-core.h
+ 	gc-managed.h
++	gc-safe-point.h
+ )
+diff --git a/src/inkgc/gc-safe-point.h b/src/inkgc/gc-safe-point.h
+new file mode 100644
+index 0000000..5f93fc0
+--- /dev/null
++++ b/src/inkgc/gc-safe-point.h
+@@ -0,0 +1,42 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/** @file
++ * @brief Garbage collection at safe points of the main loop (Emscripten only).
++ *
++ * In WebAssembly the collector cannot see pointers that live only in local variables, nor the operands of a suspended
++ * stack. So automatic collection is off, and memory is collected from a timer of the outermost main loop, when no other
++ * code of Inkscape is halfway through its work. See Inkscape::GC::Core::init().
++ */
++#ifndef SEEN_INKSCAPE_GC_SAFE_POINT_H
++#define SEEN_INKSCAPE_GC_SAFE_POINT_H
++
++namespace Inkscape::GC {
++
++/// Forbids collection during its life. For code that can open a nested main loop although no source is being dispatched,
++/// for example a handler of GApplication::activate: g_main_depth() does not count it.
++class NoCollection
++{
++public:
++    NoCollection() { ++_count; }
++    ~NoCollection() { --_count; }
++    NoCollection(NoCollection const &) = delete;
++    NoCollection &operator=(NoCollection const &) = delete;
++
++    static bool active() { return _count > 0; }
++
++private:
++    inline static int _count = 0;
++};
++
++struct SafePointStats
++{
++    unsigned collections = 0;
++    unsigned postponed = 0; ///< times the timer found a nested loop
++    double last_ms = 0;
++    double longest_ms = 0;
++};
++
++SafePointStats const &safe_point_stats();
++
++} // namespace Inkscape::GC
++
++#endif // SEEN_INKSCAPE_GC_SAFE_POINT_H
+diff --git a/src/inkgc/gc.cpp b/src/inkgc/gc.cpp
+index 9342a0f..bc07035 100644
+--- a/src/inkgc/gc.cpp
++++ b/src/inkgc/gc.cpp
+@@ -18,6 +18,12 @@
+ #include <sigc++/functors/ptr_fun.h>
+ #include <glibmm/main.h>
+ #include <cstddef>
++#ifdef __EMSCRIPTEN__
++#include <algorithm>
++#include <cstdlib>
++#include <emscripten/emscripten.h>
++#include "inkgc/gc-safe-point.h"
++#endif
+ 
+ namespace Inkscape {
+ namespace GC {
+@@ -34,6 +40,34 @@ void display_warning(char *msg, GC_word arg) {
+ }
+ #endif
+ 
++#ifdef __EMSCRIPTEN__
++SafePointStats stats;
++std::size_t threshold = 4 << 20; // bytes allocated since the last collection; _INKSCAPE_GC_THRESHOLD changes it
++bool wanted = false;             // set by request_early_collection()
++
++gboolean collect_at_safe_point(gpointer) {
++    if (!wanted && GC_get_bytes_since_gc() < threshold) {
++        return G_SOURCE_CONTINUE;
++    }
++    // A nested main loop has suspended code below it on the stack, which may hold pointers we cannot see
++    if (g_main_depth() != 1 || NoCollection::active()) {
++        stats.postponed++;
++        return G_SOURCE_CONTINUE;
++    }
++    auto const start = emscripten_get_now();
++    GC_enable(); // GC_gcollect() does nothing while the collector is disabled
++    GC_gcollect();
++    GC_disable();
++    // Only now: a finalizer runs ordinary code, which may allocate
++    GC_invoke_finalizers();
++    wanted = false;
++    stats.collections++;
++    stats.last_ms = emscripten_get_now() - start;
++    stats.longest_ms = std::max(stats.longest_ms, stats.last_ms);
++    return G_SOURCE_CONTINUE;
++}
++#endif
++
+ void do_init() {
+     GC_set_no_dls(1);
+     GC_set_all_interior_pointers(1);
+@@ -42,6 +76,15 @@ void do_init() {
+     GC_INIT();
+ 
+     GC_set_warn_proc(&display_warning);
++
++#ifdef __EMSCRIPTEN__
++    GC_set_finalize_on_demand(1);
++    GC_disable();
++    if (auto const bytes = std::getenv("_INKSCAPE_GC_THRESHOLD")) {
++        threshold = std::strtoul(bytes, nullptr, 10);
++    }
++    g_timeout_add_full(G_PRIORITY_LOW, threshold ? 1000 : 50, collect_at_safe_point, nullptr, nullptr);
++#endif
+ }
+ 
+ void *debug_malloc(std::size_t size) {
+@@ -297,7 +340,15 @@ bool collection_task() {
+ 
+ }
+ 
++#ifdef __EMSCRIPTEN__
++SafePointStats const &safe_point_stats() { return stats; }
++#endif
++
+ void request_early_collection() {
++#ifdef __EMSCRIPTEN__
++    wanted = true;
++    return;
++#endif
+     if (!collection_requested) {
+         collection_requested=true;
+         Glib::signal_idle().connect(sigc::ptr_fun(&collection_task));
+diff --git a/src/inkscape-application.cpp b/src/inkscape-application.cpp
+index 714d974..bdd0071 100644
+--- a/src/inkscape-application.cpp
++++ b/src/inkscape-application.cpp
+@@ -90,7 +90,8 @@
+ #include "extension/init.h"
+ #include "extension/input.h"
+ #include "helper/gettext.h"   // gettext init
+-#include "inkgc/gc-core.h"          // Garbage Collecting init
++#include "inkgc/gc-core.h"
++#include "inkgc/gc-safe-point.h"          // Garbage Collecting init
+ #include "io/file.h"                // File open (command line).
+ #include "io/fix-broken-links.h"    // Fix up references.
+ #include "io/recent-files.h"
+@@ -993,6 +994,9 @@ void InkscapeApplication::on_startup()
+ // Open document window with default document or pipe. Either this or on_open() is called.
+ void InkscapeApplication::on_activate()
+ {
++#ifdef __EMSCRIPTEN__
++    Inkscape::GC::NoCollection const no_collection; // may run dialogs, and is not called from a source
++#endif
+     std::string output;
+     // Create new document, either from pipe or from template.
+     SPDocument *document = nullptr;
+@@ -1051,6 +1055,9 @@ void InkscapeApplication::windowClose(InkscapeWindow *window)
+ // type_vec_files == std::vector<Glib::RefPtr<Gio::File> >
+ void InkscapeApplication::on_open(Gio::Application::type_vec_files const &files, Glib::ustring const &hint)
+ {
++#ifdef __EMSCRIPTEN__
++    Inkscape::GC::NoCollection const no_collection; // see on_activate()
++#endif
+     // on_activate isn't called in this instance
+     if(_pdf_poppler)
+         INKSCAPE.set_pdf_poppler(_pdf_poppler);
+diff --git a/src/page-api.cpp b/src/page-api.cpp
+index 3be24ab..a243cc5 100644
+--- a/src/page-api.cpp
++++ b/src/page-api.cpp
+@@ -10,6 +10,7 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <iostream>
++#include <malloc.h>
+ #include <memory>
+ #include <sstream>
+ #include <string>
+@@ -19,6 +20,8 @@
+ 
+ #include "document.h"
+ #include "inkscape-application.h"
++#include "inkgc/gc-core.h"
++#include "inkgc/gc-safe-point.h"
+ #include "inkscape.h"
+ #include "xml/repr.h"
+ 
+@@ -152,4 +155,19 @@ extern "C" EMSCRIPTEN_KEEPALIVE char const *inkscape_page_get_menu()
+     return text.c_str();
+ }
+ 
++/// Memory in use, as JSON. Sizes are in bytes. The collector's heap is part of "malloc" when _INKSCAPE_GC is "disable".
++extern "C" EMSCRIPTEN_KEEPALIVE char const *inkscape_page_get_memory()
++{
++    static std::string text;
++    auto const info = mallinfo();
++    auto const &gc = Inkscape::GC::safe_point_stats();
++    std::ostringstream out;
++    out << "{\"malloc\":" << static_cast<unsigned>(info.uordblks) << ",\"mallocFree\":" << static_cast<unsigned>(info.fordblks)
++        << ",\"gc\":" << Inkscape::GC::Core::get_heap_size() << ",\"gcFree\":" << Inkscape::GC::Core::get_free_bytes()
++        << ",\"collections\":" << gc.collections << ",\"postponed\":" << gc.postponed
++        << ",\"lastMs\":" << gc.last_ms << ",\"longestMs\":" << gc.longest_ms << "}";
++    text = out.str();
++    return text.c_str();
++}
++
+ #endif // __EMSCRIPTEN__

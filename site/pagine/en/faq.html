@@ -1,0 +1,25 @@
+<!--{"titolo":"Questions: {{nome}}","descrizione":"Browsers, offline use, files, licence, Chinese support, and how {{nome}} differs from desktop Inkscape."}-->
+<h1>Questions</h1>
+<h2>Can I use the editor now?</h2>
+<p>{{#editor=anteprima-tecnica}}Not yet. The app page opens {{app}}. It shows that the interface toolkit runs in a browser, but you can’t draw with it.{{/}}{{#editor=disponibile}}Yes. <a href="/app/">Open the editor</a> in a recent Chrome or Edge.{{/}}</p>
+<h2>Which browsers work?</h2>
+<p>Chrome or Edge, version 137 or later, on a computer. Firefox and Safari have added the feature we depend on, but we haven’t tested them. <a href="/browsers/">Browser details</a></p>
+<h2>How is it different from desktop Inkscape?</h2>
+<p>It’s based on the same code, but it runs in a tab and there is nothing to install. The first version won’t import PDF or CorelDRAW files or check spelling, and <a href="/extensions/">{{estAltre}} of the {{estTotale}} extensions</a> didn’t pass our browser test. If you can install software, the desktop program is free too, and it has none of these limits.</p>
+<h2>Is this an official Inkscape product?</h2>
+<p>No. {{nome}} is an independent project, not affiliated with or endorsed by the Inkscape Project or Software Freedom Conservancy.</p>
+<h2>Does it work offline?</h2>
+<p>Partly. Once the app has started, you can keep drawing without a connection. {{#estensioni=disponibile}}The first extension you use needs one, to download Python. {{/}}Opening the page needs one, and so {{#assistente=in-arrivo}}will the assistant{{/}}{{#assistente=disponibile}}does the assistant{{/}}.</p>
+<h2>Where do my files go?</h2>
+<p>They stay on your device. {{#editor=disponibile}}You can save to a file, and the editor also keeps a copy in this browser. {{/}}The assistant is the one exception: when you use it, it sends your request, details of the drawing and sometimes a picture of it to its service. <a href="/privacy/">Privacy</a></p>
+<h2>Who owns what I draw?</h2>
+<p>You do. The GPL covers the program, not the drawings you make with it, so you can also use them commercially.</p>
+<h2>Is the program available in Chinese?</h2>
+{{#editor=anteprima-tecnica}}<p>This site is. The preview is in English only.</p>{{/}}{{#editor=disponibile}}<p>Yes, in Simplified Chinese. Open it from the <a href="/zh/" lang="zh-Hans" hreflang="zh-Hans">Chinese pages</a> and its menus and dialogs are in Chinese, apart from about a tenth of the texts, which Inkscape’s translators haven’t finished. That adds a {{mbCinese}} MB download.</p>
+<p>Chinese text in drawings works in both versions. The font is downloaded the first time it’s needed. You can paste Chinese text or type it with an input method; we have only tested typing with simulated input, not with every input method.</p>{{/}}
+<h2>Does it work in mainland China?</h2>
+<p>We can’t promise that. The site is hosted outside mainland China, and the connection may be slow or unreliable.</p>
+<h2>Can I use it on a phone or tablet?</h2>
+<p>You can read this site, but the program needs a large screen, a mouse and a keyboard.</p>
+<h2>Where is the source code?</h2>
+<p>On the <a href="/licenses/">source and licences page</a>, with the licence of every component.</p>

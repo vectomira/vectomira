@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="210mm" height="148mm" viewBox="0 0 210 148" id="svg1">
+  <g inkscape:groupmode="layer" inkscape:label="卡片" id="layer1">
+    <rect id="card-a" x="14" y="30" width="38" height="52" rx="3" style="fill:#4f6bed"/>
+    <rect id="card-b" x="71" y="41" width="46" height="40" rx="3" style="fill:#28a07a"/>
+    <rect id="card-c" x="150" y="22" width="30" height="60" rx="3" style="fill:#e07a3f"/>
+    <text id="caption" x="14" y="120" style="font-family:'Microsoft YaHei','Noto Sans CJK SC',sans-serif;font-size:7px;fill:#333333">三种方案对比</text>
+  </g>
+</svg>

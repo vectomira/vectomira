@@ -1,0 +1,256 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 01:44:35 +0100
+Subject: [PATCH 12/12] broadway: send pixels instead of PNG files inside a web
+ page
+
+Every text node is a texture. Encoding it as PNG and creating a blob URL for
+it took a large part of each frame while scrolling, and the frame had to wait
+for Image.decode(). Pixels go in a canvas, which is ready at once. The server
+doesn't keep a copy: there is no other page to resync with.
+---
+ gdk/broadway/broadway-output.c    |  5 +++
+ gdk/broadway/broadway-page.h      |  4 +++
+ gdk/broadway/broadway-protocol.h  |  1 +
+ gdk/broadway/broadway-server.c    |  7 +++-
+ gdk/broadway/broadway.js          | 56 +++++++++++++++++++++++++++++++
+ gdk/broadway/gdkbroadway-server.c | 41 +++++++++++++++++++++-
+ 6 files changed, 112 insertions(+), 2 deletions(-)
+
+diff --git a/gdk/broadway/broadway-output.c b/gdk/broadway/broadway-output.c
+index b4595f3..4a79805 100644
+--- a/gdk/broadway/broadway-output.c
++++ b/gdk/broadway/broadway-output.c
+@@ -648,7 +648,12 @@ broadway_output_upload_texture (BroadwayOutput *output,
+                                 GBytes *texture)
+ {
+   gsize len = g_bytes_get_size (texture);
++#ifdef GTK_BROADWAY_IN_PAGE
++  /* Width, height and pixels, not a PNG file. See broadway-page.h */
++  write_header (output, BROADWAY_OP_UPLOAD_PIXELS);
++#else
+   write_header (output, BROADWAY_OP_UPLOAD_TEXTURE);
++#endif
+   append_uint32 (output, id);
+   append_uint32 (output, (guint32)len);
+   g_string_append_len (output->buf, g_bytes_get_data (texture, NULL), len);
+diff --git a/gdk/broadway/broadway-page.h b/gdk/broadway/broadway-page.h
+index b0fed9f..d238920 100644
+--- a/gdk/broadway/broadway-page.h
++++ b/gdk/broadway/broadway-page.h
+@@ -12,6 +12,10 @@
+  * Both directions towards the application only queue: replies and input are
+  * delivered from the main loop, never from inside a request.
+  *
++ * Textures are not PNG files here: BROADWAY_OP_UPLOAD_PIXELS carries the size
++ * in bytes, then width and height, then unpremultiplied RGBA. broadway.js puts
++ * them in a <canvas>, which needs neither encoding nor asynchronous decoding.
++ *
+  * The page provides globalThis.gtkBroadwayPage:
+  *   open(send)       called once, before the first surface is created.
+  *                    send(ArrayBuffer) passes one input message to GTK. The
+diff --git a/gdk/broadway/broadway-protocol.h b/gdk/broadway/broadway-protocol.h
+index 34f87c1..dbbc25b 100644
+--- a/gdk/broadway/broadway-protocol.h
++++ b/gdk/broadway/broadway-protocol.h
+@@ -85,6 +85,7 @@ typedef enum {
+   BROADWAY_OP_RELEASE_TEXTURE = 14,
+   BROADWAY_OP_SET_NODES = 15,
+   BROADWAY_OP_ROUNDTRIP = 16,
++  BROADWAY_OP_UPLOAD_PIXELS = 17, /* only with GTK_BROADWAY_IN_PAGE */
+ } BroadwayOpType;
+ 
+ typedef struct {
+diff --git a/gdk/broadway/broadway-server.c b/gdk/broadway/broadway-server.c
+index 867e745..796c67a 100644
+--- a/gdk/broadway/broadway-server.c
++++ b/gdk/broadway/broadway-server.c
+@@ -154,7 +154,7 @@ G_DEFINE_TYPE (BroadwayServer, broadway_server, G_TYPE_OBJECT)
+ static void
+ broadway_texture_free (BroadwayTexture *texture)
+ {
+-  g_bytes_unref (texture->bytes);
++  g_clear_pointer (&texture->bytes, g_bytes_unref);
+   g_free (texture);
+ }
+ 
+@@ -2033,6 +2033,11 @@ broadway_server_upload_texture (BroadwayServer   *server,
+   if (server->output)
+     broadway_output_upload_texture (server->output, texture->id, texture->bytes);
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++  /* Only needed to resync with another page, and there is none */
++  g_clear_pointer (&texture->bytes, g_bytes_unref);
++#endif
++
+   return texture->id;
+ }
+ 
+diff --git a/gdk/broadway/broadway.js b/gdk/broadway/broadway.js
+index 43f5eba..558e236 100644
+--- a/gdk/broadway/broadway.js
++++ b/gdk/broadway/broadway.js
+@@ -38,6 +38,7 @@ const BROADWAY_OP_UPLOAD_TEXTURE = 13;
+ const BROADWAY_OP_RELEASE_TEXTURE = 14;
+ const BROADWAY_OP_SET_NODES = 15;
+ const BROADWAY_OP_ROUNDTRIP = 16;
++const BROADWAY_OP_UPLOAD_PIXELS = 17;
+ 
+ const BROADWAY_EVENT_ENTER = 0;
+ const BROADWAY_EVENT_LEAVE = 1;
+@@ -334,6 +335,31 @@ Texture.prototype.unref = function() {
+     }
+ }
+ 
++/* A texture that arrived as pixels (BROADWAY_OP_UPLOAD_PIXELS). It is shown in
++ * a canvas, so unlike an image it is ready at once. */
++function PixelTexture(id, data, width, height) {
++    this.refcount = 1;
++    this.id = id;
++    // A copy, so that a small texture doesn't keep a large message alive
++    this.pixels = new ImageData(new Uint8ClampedArray(data), width, height);
++    textures[id] = this;
++}
++
++PixelTexture.prototype.ref = Texture.prototype.ref;
++
++PixelTexture.prototype.unref = function() {
++    this.refcount -= 1;
++    if (this.refcount == 0)
++        delete textures[this.id];
++}
++
++PixelTexture.prototype.paint = function(canvas) {
++    canvas.width = this.pixels.width;
++    canvas.height = this.pixels.height;
++    // willReadFrequently keeps the many small canvases out of the GPU process
++    canvas.getContext("2d", { willReadFrequently: true }).putImageData(this.pixels, 0, 0);
++}
++
+ function sendConfigureNotify(surface)
+ {
+     sendInput(BROADWAY_EVENT_CONFIGURE_NOTIFY, [surface.id, surface.x, surface.y, surface.width, surface.height]);
+@@ -625,6 +651,14 @@ TransformNodes.prototype.createImage = function(id)
+     return image;
+ }
+ 
++TransformNodes.prototype.createCanvas = function(id)
++{
++    var canvas = document.createElement('canvas');
++    canvas.node_id = id;
++    this.nodes[id] = canvas;
++    return canvas;
++}
++
+ TransformNodes.prototype.insertNode = function(parent, previousSibling, is_toplevel)
+ {
+     var type = this.decode_uint32();
+@@ -646,6 +680,14 @@ TransformNodes.prototype.insertNode = function(parent, previousSibling, is_tople
+         {
+             var rect = this.decode_rect();
+             var texture_id = this.decode_uint32();
++            if (textures[texture_id].pixels) {
++                var canvas = this.createCanvas(id);
++                canvas.style["position"] = "absolute";
++                set_rect_style(canvas, rect);
++                textures[texture_id].paint(canvas);
++                newNode = canvas;
++                break;
++            }
+             var image = this.createImage(id);
+             image.width = rect.width;
+             image.height = rect.height;
+@@ -1045,6 +1087,11 @@ function handleDisplayCommands(display_commands)
+         case DISPLAY_OP_CHANGE_TEXTURE:
+             var image = cmd[1];
+             var texture = cmd[2];
++            if (texture.pixels) {
++                texture.paint(image);
++                texture.unref();
++                break;
++            }
+             // We need a new closure here to have a separate copy of "texture" for each iteration in the onload callback...
+             var block = function(t) {
+                 image.src = t.url;
+@@ -1187,6 +1234,15 @@ function handleCommands(cmd, display_commands, new_textures, modified_trees)
+             new_textures.push(texture);
+             break;
+ 
++        case BROADWAY_OP_UPLOAD_PIXELS:
++            id = cmd.get_32();
++            var size = cmd.get_32();
++            w = cmd.get_32();
++            h = cmd.get_32();
++            new PixelTexture (id, new Uint8Array (cmd.arraybuffer, cmd.pos, size - 8), w, h);
++            cmd.pos += size - 8;
++            break;
++
+         case BROADWAY_OP_RELEASE_TEXTURE:
+             id = cmd.get_32();
+             textures[id].unref();
+diff --git a/gdk/broadway/gdkbroadway-server.c b/gdk/broadway/gdkbroadway-server.c
+index f28108a..f06fca9 100644
+--- a/gdk/broadway/gdkbroadway-server.c
++++ b/gdk/broadway/gdkbroadway-server.c
+@@ -13,6 +13,7 @@
+ 
+ #include <gdk/gdktextureprivate.h>
+ #include <gdk/loaders/gdkpngprivate.h>
++#include <gdk/gdktexturedownloaderprivate.h>
+ 
+ #include <glib.h>
+ #include <glib/gprintf.h>
+@@ -737,6 +738,44 @@ gdk_broadway_server_upload_texture (GdkBroadwayServer *server,
+   return id;
+ }
+ #else
++/* Width and height, then the RGBA pixels that ImageData expects, not premultiplied */
++static GBytes *
++texture_to_page_pixels (GdkTexture *texture)
++{
++  gsize width = gdk_texture_get_width (texture);
++  gsize height = gdk_texture_get_height (texture);
++  gsize stride = width * 4;
++  gsize size = 2 * sizeof (guint32) + stride * height;
++  guint32 *data = g_malloc (size);
++  guint32 *pixels = data + 2;
++  GdkTextureDownloader downloader;
++
++  data[0] = width;
++  data[1] = height;
++
++  gdk_texture_downloader_init (&downloader, texture);
++  gdk_texture_downloader_set_format (&downloader, GDK_MEMORY_R8G8B8A8_PREMULTIPLIED);
++  gdk_texture_downloader_set_color_state (&downloader, GDK_COLOR_STATE_SRGB);
++  gdk_texture_downloader_download_into (&downloader, (guchar *) pixels, stride);
++  gdk_texture_downloader_finish (&downloader);
++
++  for (gsize i = 0; i < width * height; i++)
++    {
++      guint32 p = pixels[i];
++      guint32 a = p >> 24;
++
++      if (a == 0 || a == 255)
++        continue;
++
++      pixels[i] = (a << 24) |
++                  (MIN ((((p >> 16) & 0xff) * 255 + a / 2) / a, 255) << 16) |
++                  (MIN ((((p >> 8) & 0xff) * 255 + a / 2) / a, 255) << 8) |
++                  MIN (((p & 0xff) * 255 + a / 2) / a, 255);
++    }
++
++  return g_bytes_new_take (data, size);
++}
++
+ guint32
+ gdk_broadway_server_upload_texture (GdkBroadwayServer *server,
+                                     GdkTexture        *texture)
+@@ -748,7 +787,7 @@ gdk_broadway_server_upload_texture (GdkBroadwayServer *server,
+   msg.size = 0;
+ 
+   broadwayd_page_client_set_texture (server->client,
+-                                     gdk_save_png_fast (texture));
++                                     texture_to_page_pixels (texture));
+   gdk_broadway_server_send_message (server, msg,
+                                     BROADWAY_REQUEST_UPLOAD_TEXTURE);
+ 

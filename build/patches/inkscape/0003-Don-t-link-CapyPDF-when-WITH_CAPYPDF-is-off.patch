@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 02:04:06 +0100
+Subject: [PATCH] Don't link CapyPDF when WITH_CAPYPDF is off
+
+The generator expression tested the literal string WITH_CAPYPDF, which is
+always true.
+---
+ src/CMakeLists.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 5bfa71e..4748924 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -336,7 +336,7 @@ target_link_libraries(inkscape_base
+         croco_LIB
+         adaptagrams_LIB
+         Uemf::uemf
+-        $<$<BOOL:WITH_CAPYPDF>:Inkscape::CapyPDF>
++        $<$<BOOL:${WITH_CAPYPDF}>:Inkscape::CapyPDF>
+     PUBLIC
+         ${INKSCAPE_LIBS}
+         2Geom::2geom

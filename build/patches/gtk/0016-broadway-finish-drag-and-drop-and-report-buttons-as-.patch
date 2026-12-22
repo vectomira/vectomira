@@ -1,0 +1,612 @@
+From 686e3cd6b1860d6a49ec61834c6946c2645da4ad Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 05:09:15 +0100
+Subject: [PATCH] broadway: finish drag and drop, and report buttons as GTK
+ expects
+
+Starting any drag crashed: GdkBroadwayDrag had no surface for the icon.
+Drags now work inside the application.
+
+Button events now carry the state before the event, as in the other
+backends. Without it GTK took no implicit grab, so a gesture was lost when
+the pointer left the widget. For the same reason crossings between elements
+of one surface are no longer reported.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WmmQFrF3doWmpdRKgvgkm1
+---
+ gdk/broadway/broadway-server.c     |  13 +
+ gdk/broadway/broadway.js           |  15 +-
+ gdk/broadway/gdkdnd-broadway.c     | 366 +++++++++++++++++++++++++++--
+ gdk/broadway/gdksurface-broadway.c |  36 +++
+ gdk/broadway/gdksurface-broadway.h |   8 +
+ 5 files changed, 420 insertions(+), 18 deletions(-)
+
+diff --git a/gdk/broadway/broadway-server.c b/gdk/broadway/broadway-server.c
+index 796c67a..d6ae2ed 100644
+--- a/gdk/broadway/broadway-server.c
++++ b/gdk/broadway/broadway-server.c
+@@ -621,6 +621,18 @@ update_future_pointer_info (BroadwayServer *server, BroadwayInputPointerMsg *dat
+   server->future_mouse_in_surface = data->mouse_surface_id;
+ }
+ 
++/* Button events carry the state before the event, as in X11 */
++static guint32
++state_after_button (BroadwayInputMsg *msg)
++{
++  guint32 mask = msg->button.button >= 1 && msg->button.button <= 5
++                   ? GDK_BUTTON1_MASK << (msg->button.button - 1) : 0;
++
++  return msg->base.type == BROADWAY_EVENT_BUTTON_PRESS
++           ? msg->pointer.state | mask
++           : msg->pointer.state & ~mask;
++}
++
+ static void
+ queue_input_message (BroadwayServer *server, BroadwayInputMsg *msg)
+ {
+@@ -680,6 +692,7 @@ parse_input_message (BroadwayInput *input, const unsigned char *message)
+     p = parse_pointer_data (p, &msg.pointer);
+     update_future_pointer_info (server, &msg.pointer);
+     msg.button.button = ntohl (*p++);
++    server->future_state = state_after_button (&msg);
+     break;
+ 
+   case BROADWAY_EVENT_SCROLL:
+diff --git a/gdk/broadway/broadway.js b/gdk/broadway/broadway.js
+index efdb87b..7a7eddd 100644
+--- a/gdk/broadway/broadway.js
++++ b/gdk/broadway/broadway.js
+@@ -1521,6 +1521,9 @@ function onMouseOver (ev) {
+     var id = getSurfaceId(ev);
+     realSurfaceWithMouse = id;
+     id = getEffectiveEventTarget (id);
++    /* Between two elements of the surface, or grabbed: GTK would drop its implicit grab */
++    if (id == surfaceWithMouse)
++        return;
+     var pos = getPositionsFromEvent(ev, id);
+     surfaceWithMouse = id;
+     if (surfaceWithMouse != 0) {
+@@ -1531,7 +1534,12 @@ function onMouseOver (ev) {
+ function onMouseOut (ev) {
+     updateForEvent(ev);
+     var id = getSurfaceId(ev);
+-    var origId = id;
++    if (ev.relatedTarget && getSurfaceId({ target: ev.relatedTarget }) == id)
++        return;
++    if (grab.surface != null && !grab.ownerEvents) {
++        realSurfaceWithMouse = 0; /* doUngrab() sends the leave event */
++        return;
++    }
+     id = getEffectiveEventTarget (id);
+     var pos = getPositionsFromEvent(ev, id);
+ 
+@@ -1579,26 +1587,27 @@ function doUngrab() {
+ function onMouseDown (ev) {
+     updateForEvent(ev);
+     var button = ev.button + 1;
+-    lastState = lastState | getButtonMask (button);
+     var id = getSurfaceId(ev);
+     id = getEffectiveEventTarget (id);
+ 
+     var pos = getPositionsFromEvent(ev, id);
+     if (grab.surface == null)
+         doGrab (id, false, true);
++    /* The state is the one before the event, or GTK takes no implicit grab */
+     sendInput (BROADWAY_EVENT_BUTTON_PRESS, [realSurfaceWithMouse, id, pos.rootX, pos.rootY, pos.winX, pos.winY, lastState, button]);
++    lastState = lastState | getButtonMask (button);
+     return false;
+ }
+ 
+ function onMouseUp (ev) {
+     updateForEvent(ev);
+     var button = ev.button + 1;
+-    lastState = lastState & ~getButtonMask (button);
+     var evId = getSurfaceId(ev);
+     id = getEffectiveEventTarget (evId);
+     var pos = getPositionsFromEvent(ev, id);
+ 
+     sendInput (BROADWAY_EVENT_BUTTON_RELEASE, [realSurfaceWithMouse, id, pos.rootX, pos.rootY, pos.winX, pos.winY, lastState, button]);
++    lastState = lastState & ~getButtonMask (button);
+ 
+     if (grab.surface != null && grab.implicit)
+         doUngrab();
+diff --git a/gdk/broadway/gdkdnd-broadway.c b/gdk/broadway/gdkdnd-broadway.c
+index d96adce..e79b23b 100644
+--- a/gdk/broadway/gdkdnd-broadway.c
++++ b/gdk/broadway/gdkdnd-broadway.c
+@@ -25,6 +25,9 @@
+ #include "config.h"
+ 
+ #include "gdkdragprivate.h"
++#include "gdkdropprivate.h"
++#include "gdkdeviceprivate.h"
++#include "gdkeventsprivate.h"
+ 
+ #include "gdksurfaceprivate.h"
+ #include "gdkprivate-broadway.h"
+@@ -32,6 +35,12 @@
+ 
+ #include <string.h>
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++#include <emscripten/em_js.h>
++#endif
++
++/* Drags stay inside the application: data is never offered to the browser. */
++
+ #define GDK_TYPE_BROADWAY_DRAG              (gdk_broadway_drag_get_type ())
+ #define GDK_BROADWAY_DRAG(object)           (G_TYPE_CHECK_INSTANCE_CAST ((object), GDK_TYPE_BROADWAY_DRAG, GdkBroadwayDrag))
+ #define GDK_BROADWAY_DRAG_CLASS(klass)      (G_TYPE_CHECK_CLASS_CAST ((klass), GDK_TYPE_BROADWAY_DRAG, GdkBroadwayDragClass))
+@@ -50,6 +59,14 @@ GType     gdk_broadway_drag_get_type (void);
+ 
+ struct _GdkBroadwayDrag {
+   GdkDrag context;
++
++  GdkSurface *drag_surface;
++  GdkDrop *drop;               /* the surface under the pointer */
++  GdkDragAction all_actions;
++  int hot_x, hot_y;
++  int last_x, last_y;          /* root coordinates of the pointer */
++  guint32 last_time;
++  gboolean done;
+ };
+ 
+ struct _GdkBroadwayDragClass
+@@ -57,29 +74,328 @@ struct _GdkBroadwayDragClass
+   GdkDragClass parent_class;
+ };
+ 
+-static void gdk_broadway_drag_finalize (GObject *object);
++G_DEFINE_TYPE (GdkBroadwayDrag, gdk_broadway_drag, GDK_TYPE_DRAG)
+ 
+-static GList *contexts;
++/* {{{ Drop */
+ 
+-G_DEFINE_TYPE (GdkBroadwayDrag, gdk_broadway_drag, GDK_TYPE_DRAG)
++#define GDK_TYPE_BROADWAY_DROP (gdk_broadway_drop_get_type ())
++G_DECLARE_FINAL_TYPE (GdkBroadwayDrop, gdk_broadway_drop, GDK, BROADWAY_DROP, GdkDrop)
++
++struct _GdkBroadwayDrop
++{
++  GdkDrop parent;
++};
++
++G_DEFINE_TYPE (GdkBroadwayDrop, gdk_broadway_drop, GDK_TYPE_DROP)
++
++static void
++gdk_broadway_drop_status (GdkDrop       *drop,
++                          GdkDragAction  actions,
++                          GdkDragAction  preferred)
++{
++  GdkDrag *drag = gdk_drop_get_drag (drop);
++  GdkDragAction possible = actions & gdk_drag_get_actions (drag);
++
++  if (drop != GDK_BROADWAY_DRAG (drag)->drop)
++    return;
++
++  if (preferred & possible)
++    possible = preferred;
++
++  /* The lowest one: copy, then move, then link */
++  gdk_drag_set_selected_action (drag, possible & -possible);
++}
++
++static void
++gdk_broadway_drop_finish (GdkDrop       *drop,
++                          GdkDragAction  action)
++{
++  GdkDrag *drag = gdk_drop_get_drag (drop);
++
++  if (GDK_BROADWAY_DRAG (drag)->done)
++    return;
++
++  gdk_drag_set_selected_action (drag, action);
++  if (action != 0)
++    {
++      g_object_ref (drag);
++      g_signal_emit_by_name (drag, "dnd-finished");
++      gdk_drag_drop_done (drag, TRUE);
++      g_object_unref (drag);
++    }
++  else
++    {
++      gdk_drag_cancel (drag, GDK_DRAG_CANCEL_ERROR);
++    }
++}
++
++static void
++gdk_broadway_drop_class_init (GdkBroadwayDropClass *class)
++{
++  GdkDropClass *drop_class = GDK_DROP_CLASS (class);
++
++  /* No read_async: GdkDrop reads from the drag when it is local */
++  drop_class->status = gdk_broadway_drop_status;
++  drop_class->finish = gdk_broadway_drop_finish;
++}
++
++static void
++gdk_broadway_drop_init (GdkBroadwayDrop *drop)
++{
++}
++
++/* }}} */
++/* {{{ Drag */
++
++#ifdef GTK_BROADWAY_IN_PAGE
++
++/* stackingOrder is in broadway.js */
++EM_JS (int, broadway_page_js_surface_at, (int x, int y, int except), {
++  for (let i = stackingOrder.length - 1; i >= 0; i--) {
++    const s = stackingOrder[i];
++    if (s.visible && s.id != except &&
++        x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height)
++      return s.id;
++  }
++  return 0;
++})
++
++static GdkSurface *
++find_target (GdkBroadwayDrag *self)
++{
++  GdkBroadwayDisplay *display = GDK_BROADWAY_DISPLAY (gdk_drag_get_display (GDK_DRAG (self)));
++  int id = broadway_page_js_surface_at (self->last_x, self->last_y,
++                                        GDK_BROADWAY_SURFACE (self->drag_surface)->id);
++
++  return g_hash_table_lookup (display->id_ht, GINT_TO_POINTER (id));
++}
++
++#else
++
++static GdkSurface *
++find_target (GdkBroadwayDrag *self)
++{
++  return NULL;
++}
++
++#endif
++
++static void
++set_target (GdkBroadwayDrag *self,
++            GdkSurface      *surface)
++{
++  GdkDrag *drag = GDK_DRAG (self);
++  GdkDrop *drop;
++
++  if ((self->drop ? gdk_drop_get_surface (self->drop) : NULL) == surface)
++    return;
++
++  if (self->drop)
++    {
++      drop = g_steal_pointer (&self->drop);
++      gdk_drop_emit_leave_event (drop, TRUE, self->last_time);
++      g_object_unref (drop);
++      gdk_drag_set_selected_action (drag, 0);
++    }
++
++  if (surface)
++    {
++      self->drop = g_object_new (GDK_TYPE_BROADWAY_DROP,
++                                 "device", gdk_drag_get_device (drag),
++                                 "drag", drag,
++                                 "formats", gdk_drag_get_formats (drag),
++                                 "surface", surface,
++                                 NULL);
++      gdk_drop_set_actions (self->drop, gdk_drag_get_actions (drag));
++      gdk_drop_emit_enter_event (self->drop, TRUE,
++                                 self->last_x - GDK_BROADWAY_SURFACE (surface)->root_x,
++                                 self->last_y - GDK_BROADWAY_SURFACE (surface)->root_y,
++                                 self->last_time);
++    }
++}
+ 
+ static void
+-gdk_broadway_drag_init (GdkBroadwayDrag *dragcontext)
++drag_motion (GdkBroadwayDrag *self,
++             GdkEvent        *event)
++{
++  GdkBroadwaySurface *impl = GDK_BROADWAY_SURFACE (gdk_event_get_surface (event));
++  GdkModifierType state = gdk_event_get_modifier_state (event) & (GDK_SHIFT_MASK | GDK_CONTROL_MASK);
++  GdkDragAction actions = self->all_actions;
++  double x, y;
++
++  gdk_event_get_position (event, &x, &y);
++  self->last_x = impl->root_x + x;
++  self->last_y = impl->root_y + y;
++  self->last_time = gdk_event_get_time (event);
++
++  _gdk_broadway_drag_surface_move (self->drag_surface,
++                                   self->last_x - self->hot_x,
++                                   self->last_y - self->hot_y);
++
++  /* As in the other backends */
++  if (state == GDK_CONTROL_MASK)
++    actions &= GDK_ACTION_COPY;
++  else if (state == GDK_SHIFT_MASK)
++    actions &= GDK_ACTION_MOVE;
++  else if (state != 0)
++    actions &= GDK_ACTION_LINK;
++  gdk_drag_set_actions (GDK_DRAG (self), actions);
++
++  set_target (self, find_target (self));
++  if (self->drop)
++    {
++      GdkBroadwaySurface *target = GDK_BROADWAY_SURFACE (gdk_drop_get_surface (self->drop));
++
++      gdk_drop_set_actions (self->drop, actions);
++      gdk_drop_emit_motion_event (self->drop, TRUE,
++                                  self->last_x - target->root_x,
++                                  self->last_y - target->root_y,
++                                  self->last_time);
++    }
++}
++
++static void
++drag_release (GdkBroadwayDrag *self)
++{
++  GdkDrag *drag = GDK_DRAG (self);
++  GdkDrop *drop;
++  GdkBroadwaySurface *target;
++
++  if (!self->drop || gdk_drag_get_selected_action (drag) == 0)
++    {
++      gdk_drag_cancel (drag, GDK_DRAG_CANCEL_NO_TARGET);
++      return;
++    }
++
++  /* The target may need time to finish, but the pointer is free */
++  _gdk_broadway_drag_surface_ungrab (self->drag_surface, gdk_drag_get_device (drag));
++  gdk_surface_hide (self->drag_surface);
++
++  /* The source or the target may end the drag at once */
++  drop = g_steal_pointer (&self->drop);
++  g_signal_emit_by_name (drag, "drop-performed");
++
++  target = GDK_BROADWAY_SURFACE (gdk_drop_get_surface (drop));
++  gdk_drop_emit_drop_event (drop, TRUE,
++                            self->last_x - target->root_x,
++                            self->last_y - target->root_y,
++                            self->last_time);
++  gdk_drop_emit_leave_event (drop, TRUE, self->last_time);
++  g_object_unref (drop);
++}
++
++static gboolean
++gdk_broadway_drag_handle_event (GdkDrag  *drag,
++                                GdkEvent *event)
++{
++  GdkBroadwayDrag *self = GDK_BROADWAY_DRAG (drag);
++  gboolean handled = FALSE;
++
++  /* After the drop only the target still works */
++  if (self->done || !GDK_SURFACE_IS_MAPPED (self->drag_surface))
++    return FALSE;
++
++  g_object_ref (drag);
++
++  switch ((guint) gdk_event_get_event_type (event))
++    {
++    case GDK_MOTION_NOTIFY:
++      drag_motion (self, event);
++      handled = TRUE;
++      break;
++
++    case GDK_BUTTON_RELEASE:
++      drag_motion (self, event);
++      drag_release (self);
++      handled = TRUE;
++      break;
++
++    case GDK_KEY_PRESS:
++      if (gdk_key_event_get_keyval (event) == GDK_KEY_Escape)
++        gdk_drag_cancel (drag, GDK_DRAG_CANCEL_USER_CANCELLED);
++      handled = TRUE;
++      break;
++
++    case GDK_GRAB_BROKEN:
++      if (gdk_event_get_surface (event) == self->drag_surface)
++        {
++          gdk_drag_cancel (drag, GDK_DRAG_CANCEL_ERROR);
++          handled = TRUE;
++        }
++      break;
++
++    default:
++      break;
++    }
++
++  g_object_unref (drag);
++
++  return handled;
++}
++
++static GdkSurface *
++gdk_broadway_drag_get_drag_surface (GdkDrag *drag)
++{
++  return GDK_BROADWAY_DRAG (drag)->drag_surface;
++}
++
++static void
++gdk_broadway_drag_set_hotspot (GdkDrag *drag,
++                               int      hot_x,
++                               int      hot_y)
++{
++  GdkBroadwayDrag *self = GDK_BROADWAY_DRAG (drag);
++
++  self->hot_x = hot_x;
++  self->hot_y = hot_y;
++  _gdk_broadway_drag_surface_move (self->drag_surface, self->last_x - hot_x, self->last_y - hot_y);
++}
++
++static void
++gdk_broadway_drag_drop_done (GdkDrag  *drag,
++                             gboolean  success)
++{
++  GdkBroadwayDrag *self = GDK_BROADWAY_DRAG (drag);
++
++  if (self->done)
++    return;
++
++  self->done = TRUE;
++  if (GDK_SURFACE_IS_MAPPED (self->drag_surface))
++    {
++      _gdk_broadway_drag_surface_ungrab (self->drag_surface, gdk_drag_get_device (drag));
++      gdk_surface_hide (self->drag_surface);
++    }
++  set_target (self, NULL);
++  g_object_unref (drag); /* from _gdk_broadway_surface_drag_begin() */
++}
++
++static void
++gdk_broadway_drag_cancel (GdkDrag             *drag,
++                          GdkDragCancelReason  reason)
++{
++  gdk_drag_drop_done (drag, FALSE); /* does nothing the second time */
++}
++
++static void
++gdk_broadway_drag_init (GdkBroadwayDrag *self)
+ {
+-  contexts = g_list_prepend (contexts, dragcontext);
+ }
+ 
+ static void
+ gdk_broadway_drag_finalize (GObject *object)
+ {
+-  GdkDrag *context = GDK_DRAG (object);
++  GdkBroadwayDrag *self = GDK_BROADWAY_DRAG (object);
++  GdkSurface *drag_surface = self->drag_surface;
+ 
+-  contexts = g_list_remove (contexts, context);
++  g_clear_object (&self->drop);
+ 
+   G_OBJECT_CLASS (gdk_broadway_drag_parent_class)->finalize (object);
+-}
+ 
+-/* Drag Contexts */
++  /* The parent destroys the icon, which still uses the surface */
++  if (drag_surface)
++    gdk_surface_destroy (drag_surface);
++}
+ 
+ GdkDrag *
+ _gdk_broadway_surface_drag_begin (GdkSurface         *surface,
+@@ -89,23 +405,43 @@ _gdk_broadway_surface_drag_begin (GdkSurface         *surface,
+                                   double              dx,
+                                   double              dy)
+ {
+-  GdkDrag *new_context;
++  GdkBroadwayDrag *self;
++  double x, y;
+ 
+   g_return_val_if_fail (surface != NULL, NULL);
+   g_return_val_if_fail (GDK_IS_BROADWAY_SURFACE (surface), NULL);
+ 
+-  new_context = g_object_new (GDK_TYPE_BROADWAY_DRAG,
+-                              "device", device,
+-                              "content", content,
+-                              NULL);
++  self = g_object_new (GDK_TYPE_BROADWAY_DRAG,
++                       "device", device,
++                       "content", content,
++                       "surface", surface,
++                       "actions", actions,
++                       NULL);
++  self->all_actions = actions;
++
++  gdk_surface_get_device_position (surface, device, &x, &y, NULL);
++  self->last_x = GDK_BROADWAY_SURFACE (surface)->root_x + x;
++  self->last_y = GDK_BROADWAY_SURFACE (surface)->root_y + y;
++  self->drag_surface = _gdk_broadway_drag_surface_new_grabbed (gdk_surface_get_display (surface), device);
+ 
+-  return new_context;
++  g_object_ref (self); /* until the drag is done */
++
++  return GDK_DRAG (self);
+ }
+ 
+ static void
+ gdk_broadway_drag_class_init (GdkBroadwayDragClass *klass)
+ {
+   GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GdkDragClass *drag_class = GDK_DRAG_CLASS (klass);
+ 
+   object_class->finalize = gdk_broadway_drag_finalize;
++
++  drag_class->get_drag_surface = gdk_broadway_drag_get_drag_surface;
++  drag_class->set_hotspot = gdk_broadway_drag_set_hotspot;
++  drag_class->drop_done = gdk_broadway_drag_drop_done;
++  drag_class->cancel = gdk_broadway_drag_cancel;
++  drag_class->handle_event = gdk_broadway_drag_handle_event;
+ }
++
++/* }}} */
+diff --git a/gdk/broadway/gdksurface-broadway.c b/gdk/broadway/gdksurface-broadway.c
+index 15c7993..2fb889f 100644
+--- a/gdk/broadway/gdksurface-broadway.c
++++ b/gdk/broadway/gdksurface-broadway.c
+@@ -1296,6 +1296,42 @@ gdk_broadway_drag_surface_new (GdkDisplay *display)
+                        NULL);
+ }
+ 
++/* For gdkdnd-broadway.c: shows the icon and receives the pointer events */
++GdkSurface *
++_gdk_broadway_drag_surface_new_grabbed (GdkDisplay *display,
++                                        GdkDevice  *device)
++{
++  GdkSurface *surface = gdk_broadway_drag_surface_new (display);
++
++  gdk_broadway_surface_move_resize_internal (surface, TRUE, -100, -100, 1, 1);
++  gdk_broadway_surface_show (surface, FALSE);
++
++  G_GNUC_BEGIN_IGNORE_DEPRECATIONS;
++  gdk_device_grab (device, surface, FALSE,
++                   GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK,
++                   NULL, GDK_CURRENT_TIME);
++  G_GNUC_END_IGNORE_DEPRECATIONS;
++
++  return surface;
++}
++
++void
++_gdk_broadway_drag_surface_move (GdkSurface *surface,
++                                 int         x,
++                                 int         y)
++{
++  gdk_broadway_surface_move_resize_internal (surface, TRUE, x, y, -1, -1);
++}
++
++void
++_gdk_broadway_drag_surface_ungrab (GdkSurface *surface,
++                                   GdkDevice  *device)
++{
++  G_GNUC_BEGIN_IGNORE_DEPRECATIONS;
++  gdk_device_ungrab (device, GDK_CURRENT_TIME);
++  G_GNUC_END_IGNORE_DEPRECATIONS;
++}
++
+ static void
+ create_moveresize_surface (MoveResizeData *mv_resize,
+                            guint32         timestamp)
+diff --git a/gdk/broadway/gdksurface-broadway.h b/gdk/broadway/gdksurface-broadway.h
+index 90079f1..9af9206 100644
+--- a/gdk/broadway/gdksurface-broadway.h
++++ b/gdk/broadway/gdksurface-broadway.h
+@@ -94,6 +94,14 @@ struct _GdkBroadwaySurfaceClass
+ 
+ GType gdk_surface_broadway_get_type (void);
+ 
++GdkSurface * _gdk_broadway_drag_surface_new_grabbed (GdkDisplay *display,
++                                                      GdkDevice  *device);
++void         _gdk_broadway_drag_surface_move        (GdkSurface *surface,
++                                                      int         x,
++                                                      int         y);
++void         _gdk_broadway_drag_surface_ungrab      (GdkSurface *surface,
++                                                      GdkDevice  *device);
++
+ #ifdef GTK_BROADWAY_IN_PAGE
+ void _gdk_broadway_toplevel_page_resized (GdkSurface *surface);
+ #endif
+-- 
+2.55.0.windows.3
+

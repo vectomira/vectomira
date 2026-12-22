@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="300" height="300" viewBox="0 0 300 300" id="svg1">
+  <g id="gA" inkscape:groupmode="layer" inkscape:label="GlyphLayer-A" style="display:inline"><path id="pA" d="M 20,280 L 150,20 L 280,280 Z"/></g>
+  <g id="gB" inkscape:groupmode="layer" inkscape:label="GlyphLayer-B" style="display:none"><path id="pB" d="M 20,20 H 280 V 280 H 20 Z"/></g>
+  <g id="gC" inkscape:groupmode="layer" inkscape:label="GlyphLayer-C" style="display:none"><path id="pC" d="M 280,20 H 20 V 280 H 280"/></g>
+</svg>

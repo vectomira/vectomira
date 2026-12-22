@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 01:37:33 +0100
+Subject: [PATCH 10/12] broadway: don't spin on frames that paint nothing in a
+ web page
+
+The page answers the roundtrip at once, so a frame clock kept running by a
+tick callback went through more than 100000 empty frames per second, each
+with a message to the page. Skip the roundtrip if no nodes were sent and
+use the refresh interval of the page.
+---
+ gdk/broadway/gdksurface-broadway.c | 17 +++++++++++++++++
+ gdk/broadway/gdksurface-broadway.h |  1 +
+ 2 files changed, 18 insertions(+)
+
+diff --git a/gdk/broadway/gdksurface-broadway.c b/gdk/broadway/gdksurface-broadway.c
+index e057737..47a2241 100644
+--- a/gdk/broadway/gdksurface-broadway.c
++++ b/gdk/broadway/gdksurface-broadway.c
+@@ -200,6 +200,18 @@ on_frame_clock_after_paint (GdkFrameClock *clock,
+   GdkBroadwaySurface *impl = GDK_BROADWAY_SURFACE (surface);
+   GdkBroadwayDisplay *broadway_display;
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++  /* The page answers at once, so a frame that painted nothing (a tick callback
++   * that is just waiting) would be followed by the next one without a pause.
++   * Don't freeze: the frame clock then waits for its refresh interval. */
++  if (!impl->painted)
++    {
++      gdk_display_flush (display);
++      return;
++    }
++  impl->painted = FALSE;
++#endif
++
+   impl->pending_frame_counter = gdk_frame_clock_get_frame_counter (clock);
+   gdk_surface_freeze_updates (surface);
+ 
+@@ -337,7 +349,11 @@ _gdk_broadway_roundtrip_notify (GdkSurface  *surface,
+ 
+   if (timings)
+     {
++#ifdef GTK_BROADWAY_IN_PAGE
++      timings->refresh_interval = 16667; /* no network in between */
++#else
+       timings->refresh_interval = 33333; /* default to 1/30th of a second */
++#endif
+       // This isn't quite right, since we've done a roundtrip back too, can we do better?
+       timings->presentation_time = g_get_monotonic_time ();
+       timings->complete = TRUE;
+@@ -404,6 +420,7 @@ gdk_broadway_surface_set_nodes (GdkSurface *surface,
+   impl->node_data_textures = node_textures;
+ 
+   gdk_broadway_server_surface_set_nodes (broadway_display->server, impl->id, impl->node_data);
++  impl->painted = TRUE;
+ }
+ 
+ /* This function is called when the XSurface is really gone.
+diff --git a/gdk/broadway/gdksurface-broadway.h b/gdk/broadway/gdksurface-broadway.h
+index 9b95c4c..ce05959 100644
+--- a/gdk/broadway/gdksurface-broadway.h
++++ b/gdk/broadway/gdksurface-broadway.h
+@@ -58,6 +58,7 @@ struct _GdkBroadwaySurface
+   int pre_maximize_height;
+ 
+   gint64 pending_frame_counter;
++  gboolean painted; /* nodes were sent in this frame */
+ 
+   gboolean dirty;
+   gboolean last_synced;

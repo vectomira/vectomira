@@ -1,0 +1,369 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 04:18:19 +0100
+Subject: [PATCH] Use another product name in the version for the browser
+
+The Inkscape trademark policy doesn't allow a modified version to use the
+name. product_name() has a default for Emscripten, INKSCAPE_PRODUCT_NAME
+overrides it. The name of the file formats, the credits and the license
+stay. The About dialog says what the program is based on and where its
+source code is (INKSCAPE_PRODUCT_SOURCE).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01WmmQFrF3doWmpdRKgvgkm1
+---
+ share/ui/dialog-crash.glade      |  2 +-
+ share/ui/inkscape-about.glade    |  1 -
+ share/ui/menus.ui                |  8 ++---
+ share/ui/statusbar.ui            |  2 +-
+ share/ui/toolbar-paintbucket.ui  |  2 +-
+ share/ui/toolbar-spiral.ui       |  2 +-
+ src/actions/actions-base.cpp     |  4 +--
+ src/actions/actions-help-url.cpp |  8 +++++
+ src/actions/actions-tutorial.cpp |  2 +-
+ src/inkscape-version-info.cpp    | 24 ++++++++++++++
+ src/inkscape-version-info.h      |  8 +++++
+ src/ui/dialog/about.cpp          | 54 ++++++++++++++++++++++++++++++++
+ src/ui/dialog/startup.cpp        |  2 +-
+ src/ui/widget/desktop-widget.cpp |  6 ++--
+ 14 files changed, 110 insertions(+), 15 deletions(-)
+
+diff --git a/share/ui/dialog-crash.glade b/share/ui/dialog-crash.glade
+index 7c188fb..ea196f2 100644
+--- a/share/ui/dialog-crash.glade
++++ b/share/ui/dialog-crash.glade
+@@ -16,7 +16,7 @@
+         <child>
+           <object class="GtkLabel">
+             <property name="margin-top">2</property>
+-            <property name="label" translatable="yes">&lt;b&gt;Inkscape has crashed and will now close.&lt;/b&gt;</property>
++            <property name="label" translatable="yes">&lt;b&gt;The program has crashed and will now close.&lt;/b&gt;</property>
+             <property name="use-markup">True</property>
+           </object>
+         </child>
+diff --git a/share/ui/inkscape-about.glade b/share/ui/inkscape-about.glade
+index a37137f..ef10f10 100644
+--- a/share/ui/inkscape-about.glade
++++ b/share/ui/inkscape-about.glade
+@@ -54,7 +54,6 @@
+                 </property>
+                 <property name="tab">
+                   <object class="GtkLabel" id="about-label">
+-                    <property name="tooltip-text" translatable="yes">Official splash artwork of this version</property>
+                     <property name="hexpand">True</property>
+                     <property name="label" translatable="yes">About</property>
+                   </object>
+diff --git a/share/ui/menus.ui b/share/ui/menus.ui
+index a3226b1..059a8dc 100644
+--- a/share/ui/menus.ui
++++ b/share/ui/menus.ui
+@@ -109,7 +109,7 @@
+           <attribute name="icon">window-close</attribute>
+         </item>
+         <item>
+-          <attribute name="label" translatable="yes">_Quit Inkscape</attribute>
++          <attribute name="label" translatable="yes">_Quit</attribute>
+           <attribute name="action">app.quit</attribute>
+           <attribute name="icon">application-exit</attribute>
+           <attribute name="hidden-when">macos-menubar</attribute>
+@@ -1325,7 +1325,7 @@
+               <attribute name="action">win.help-url-faq</attribute>
+             </item>
+             <item>
+-              <attribute name="label" translatable="yes">Ask Us a Question</attribute>
++              <attribute name="label" translatable="yes">Ask the Inkscape Community</attribute>
+               <attribute name="action">win.help-url-ask-question</attribute>
+             </item>
+             <item>
+@@ -1341,11 +1341,11 @@
+           <attribute name="action">win.help-url-release-notes</attribute>
+         </item>
+         <item>
+-          <attribute name="label" translatable="yes">Donate</attribute>
++          <attribute name="label" translatable="yes">Donate to Inkscape</attribute>
+           <attribute name="action">win.help-url-donate</attribute>
+         </item>
+         <item>
+-          <attribute name="label" translatable="yes">_About Inkscape</attribute>
++          <attribute name="label" translatable="yes">_About</attribute>
+           <attribute name="action">app.about</attribute>
+           <attribute name="icon">inkscape-logo</attribute>
+           <attribute name="use-icon">True</attribute>
+diff --git a/share/ui/statusbar.ui b/share/ui/statusbar.ui
+index 14a37f6..6ea0d90 100644
+--- a/share/ui/statusbar.ui
++++ b/share/ui/statusbar.ui
+@@ -72,7 +72,7 @@
+             <property name="name">StatusbarSelection</property>
+             <property name="halign">start</property>
+             <property name="xalign">0</property>
+-            <property name="label" translatable="yes">&lt;b&gt;Welcome to Inkscape!&lt;/b&gt; Use shape or freehand tools to create objects; use selector (arrow) to move or transform them.</property>
++            <property name="label" translatable="yes">&lt;b&gt;Welcome!&lt;/b&gt; Use shape or freehand tools to create objects; use selector (arrow) to move or transform them.</property>
+             <property name="use-markup">True</property>
+             <!--
+             do not wrap is necesary need for fast render in windows a non ellipsize label https://docs.gtk.org/Pango/method.Layout.is_wrapped.html
+diff --git a/share/ui/toolbar-paintbucket.ui b/share/ui/toolbar-paintbucket.ui
+index 6372bdb..6545b80 100644
+--- a/share/ui/toolbar-paintbucket.ui
++++ b/share/ui/toolbar-paintbucket.ui
+@@ -103,7 +103,7 @@
+         <property name="focusable">True</property>
+         <property name="focus-on-click">False</property>
+         <property name="receives-default">True</property>
+-        <property name="tooltip-text" translatable="yes">Reset paint bucket parameters to defaults (use Inkscape Preferences &gt; Tools to change defaults)</property>
++        <property name="tooltip-text" translatable="yes">Reset paint bucket parameters to defaults (use Preferences &gt; Tools to change defaults)</property>
+         <property name="has-frame">False</property>
+         <property name="icon-name">edit-clear</property>
+         <style>
+diff --git a/share/ui/toolbar-spiral.ui b/share/ui/toolbar-spiral.ui
+index a28e785..064840e 100644
+--- a/share/ui/toolbar-spiral.ui
++++ b/share/ui/toolbar-spiral.ui
+@@ -94,7 +94,7 @@
+         <property name="focusable">True</property>
+         <property name="focus-on-click">False</property>
+         <property name="receives-default">True</property>
+-        <property name="tooltip-text" translatable="yes">Reset shape parameters to defaults (use Inkscape Preferences &gt; Tools to change defaults)</property>
++        <property name="tooltip-text" translatable="yes">Reset shape parameters to defaults (use Preferences &gt; Tools to change defaults)</property>
+         <property name="has-frame">False</property>
+         <property name="icon-name">edit-clear</property>
+       </object>
+diff --git a/src/actions/actions-base.cpp b/src/actions/actions-base.cpp
+index 5d34507..cf5c12e 100644
+--- a/src/actions/actions-base.cpp
++++ b/src/actions/actions-base.cpp
+@@ -245,8 +245,8 @@ std::vector<std::vector<Glib::ustring>> raw_data_base =
+     {"app.user-data-directory",   N_("User Directory"),             SECTION_BASE,    N_("Print user data directory and exit")                },
+     {"app.action-list",           N_("List Actions"),               SECTION_BASE,    N_("Print a list of actions and exit")                  },
+     {"app.list-input-types",      N_("List Input File Extensions"), SECTION_BASE,    N_("Print a list of input file extensions and exit")    },
+-    {"app.quit",                  N_("Quit"),                       SECTION_BASE,    N_("Quit Inkscape, check for data loss")                },
+-    {"app.quit-immediate",        N_("Quit Immediately"),           SECTION_BASE,    N_("Immediately quit Inkscape, no check for data loss") },
++    {"app.quit",                  N_("Quit"),                       SECTION_BASE,    N_("Quit, check for data loss")                },
++    {"app.quit-immediate",        N_("Quit Immediately"),           SECTION_BASE,    N_("Immediately quit, no check for data loss") },
+     {"app.refresh-user-extensions", N_("Refresh User Extensions"),  SECTION_BASE,    N_("Refresh list of available user extensions")         },
+ 
+     {"app.open-page",             N_("Import Page Number"),            SECTION_IMPORT, N_("Select PDF page number to import")                   },
+diff --git a/src/actions/actions-help-url.cpp b/src/actions/actions-help-url.cpp
+index efef6b5..c4da5aa 100644
+--- a/src/actions/actions-help-url.cpp
++++ b/src/actions/actions-help-url.cpp
+@@ -19,6 +19,7 @@
+ #include "inkscape-application.h"
+ #include "inkscape-window.h"
+ #include "desktop.h"
++#include "inkscape-version-info.h"
+ #include "inkscape-version.h"
+ #include "ui/util.h"
+ 
+@@ -72,6 +73,13 @@ void help_url_release_notes(InkscapeWindow *win, const char *lang, const char *v
+ void help_url_report_bug(InkscapeWindow *win, const char *lang)
+ {
+     Glib::ustring url = Glib::ustring::compose("https://inkscape.org/%1/contribute/report-bugs/", lang);
++    if (Inkscape::is_rebranded()) {
++        // Bugs of a modified version don't belong in Inkscape's tracker
++        url = Inkscape::product_source_url();
++        if (url.empty()) {
++            return;
++        }
++    }
+     help_open_url(url);
+ }
+ 
+diff --git a/src/actions/actions-tutorial.cpp b/src/actions/actions-tutorial.cpp
+index 461db3e..85e2135 100644
+--- a/src/actions/actions-tutorial.cpp
++++ b/src/actions/actions-tutorial.cpp
+@@ -64,7 +64,7 @@ std::vector<std::vector<Glib::ustring>> raw_data_tutorial =
+     { "app.tutorial-interpolate",         N_("Inkscape: Interpolate"),       SECTION, N_("Using the interpolate extension")},
+     { "app.tutorial-design",              N_("Elements of Design"),          SECTION, N_("Principles of design in the tutorial form")},
+     { "app.tutorial-tips",                N_("Tips and Tricks"),             SECTION, N_("Miscellaneous tips and tricks")},
+-    { "app.about",                        N_("About Inkscape"),              SECTION, N_("Inkscape version, authors, license")}
++    { "app.about",                        N_("About"),                       SECTION, N_("Version, authors, license")}
+     // clang-format on
+ };
+ 
+diff --git a/src/inkscape-version-info.cpp b/src/inkscape-version-info.cpp
+index 7a2d367..5dfaf30 100644
+--- a/src/inkscape-version-info.cpp
++++ b/src/inkscape-version-info.cpp
+@@ -32,6 +32,30 @@
+ 
+ namespace Inkscape {
+ 
++#ifdef __EMSCRIPTEN__
++// Default name of the version for the browser. INKSCAPE_PRODUCT_NAME in the environment overrides it.
++constexpr auto PRODUCT_NAME = "Vectomira";
++#else
++constexpr auto PRODUCT_NAME = "Inkscape";
++#endif
++
++std::string product_name()
++{
++    auto const name = g_getenv("INKSCAPE_PRODUCT_NAME");
++    return name && *name ? name : PRODUCT_NAME;
++}
++
++bool is_rebranded()
++{
++    return product_name() != "Inkscape";
++}
++
++std::string product_source_url()
++{
++    auto const url = g_getenv("INKSCAPE_PRODUCT_SOURCE");
++    return url ? url : "";
++}
++
+ /**
+  * Return Inkscape version string
+  *
+diff --git a/src/inkscape-version-info.h b/src/inkscape-version-info.h
+index 4c6d3c3..39b5a88 100644
+--- a/src/inkscape-version-info.h
++++ b/src/inkscape-version-info.h
+@@ -15,6 +15,14 @@
+ 
+ namespace Inkscape {
+ 
++    /// The name of this program for the user. "Inkscape", unless the build is modified so much that it
++    /// can't use that name (https://inkscape.org/about/trademark-policy/).
++    std::string product_name();
++    /// Is this program called something else than Inkscape?
++    bool is_rebranded();
++    /// Where to find the source code of this program, or empty.
++    std::string product_source_url();
++
+     std::string inkscape_version();
+     std::string inkscape_revision();
+     std::string os_version();
+diff --git a/src/ui/dialog/about.cpp b/src/ui/dialog/about.cpp
+index be6dcc6..4377f4a 100644
+--- a/src/ui/dialog/about.cpp
++++ b/src/ui/dialog/about.cpp
+@@ -19,13 +19,17 @@
+ #include <gtkmm/box.h>
+ #include <gtkmm/button.h>
+ #include <gtkmm/cssprovider.h>
++#include <glibmm/i18n.h>
++#include <glibmm/markup.h>
+ #include <gtkmm/eventcontrollerkey.h>
++#include <gtkmm/linkbutton.h>
+ #include <gtkmm/picture.h>
+ #include <gtkmm/textview.h>
+ 
+ #include "desktop.h"
+ #include "display/cairo-utils.h"
+ #include "inkscape-version-info.h"
++#include "inkscape-version.h"
+ #include "inkscape-window.h"
+ #include "inkscape.h"
+ #include "io/resource.h"
+@@ -108,6 +112,10 @@ private:
+             auto width = renderer.get_width_px();
+             auto height = renderer.get_height_px();
+             _frame->property_ratio() = width / height;
++            if (is_rebranded()) {
++                // Our picture isn't as large as Inkscape's
++                _frame->set_size_request(width, height);
++            }
+             viewer->set_size_request(width, height);
+         }
+         viewer->set_paintable(to_texture(surface));
+@@ -177,6 +185,41 @@ void copy(Gtk::Button *button, Gtk::Label *label, Glib::ustring const &text)
+     2);
+ }
+ 
++bool open_link(Glib::ustring const &url)
++{
++    try {
++        open_uri(url);
++    } catch (Glib::Error const &err) {
++        g_warning("Can't open %s: %s", url.c_str(), err.what());
++    }
++    return true;
++}
++
++// Above the tabs, so that it is always visible: what this program is, and what it isn't.
++void show_origin(Gtk::Window *window)
++{
++    auto const name = product_name();
++    window->set_title(Glib::ustring::compose(_("About %1"), name));
++
++    auto markup = "<big><big><b>" + Glib::Markup::escape_text(name) + "</b></big></big>\n" +
++        Glib::Markup::escape_text(Glib::ustring::compose(
++            _("%1 is based on Inkscape™ %2, modified to run in the browser.\n"
++              "It is not affiliated with or endorsed by the Inkscape Project."),
++            name, version_string_without_revision));
++    if (auto const url = product_source_url(); !url.empty()) {
++        markup += "\n<a href=\"" + Glib::Markup::escape_text(url) + "\">" + _("Source code of this version") + "</a>";
++    }
++
++    auto const label = Gtk::make_managed<Gtk::Label>();
++    label->set_name("origin");
++    label->set_markup(markup);
++    label->set_justify(Gtk::Justification::CENTER);
++    label->set_wrap();
++    label->set_margin(12);
++    label->signal_activate_link().connect(&open_link, false);
++    dynamic_cast<Gtk::Box &>(*window->get_child()).prepend(*label);
++}
++
+ } // namespace
+ 
+ template <class Random>
+@@ -220,6 +263,17 @@ void show_about()
+     copyright->set_label(
+         Glib::ustring::compose(copyright->get_label(), std::to_string(Inkscape::inkscape_build_year())));
+ 
++    if (is_rebranded()) {
++        show_origin(window);
++        copyright->set_wrap(false); // the window is narrower than Inkscape's
++    }
++
++    for (auto const id : {"header-authors", "header-translators", "header-license"}) {
++        get_widget<Gtk::Label>(builder, id).signal_activate_link().connect(&open_link, false);
++    }
++    auto const website = &get_widget<Gtk::LinkButton>(builder, "website");
++    website->signal_activate_link().connect([website] { return open_link(website->get_uri()); }, false);
++
+     std::random_device rd;
+     std::mt19937 g(rd());
+     auto const [authors_data, capacity] = get_shuffled_lines("AUTHORS", g);
+diff --git a/src/ui/dialog/startup.cpp b/src/ui/dialog/startup.cpp
+index 16ebce9..b0ebacb 100644
+--- a/src/ui/dialog/startup.cpp
++++ b/src/ui/dialog/startup.cpp
+@@ -136,7 +136,7 @@ StartScreen::StartScreen()
+     , messages{get_widget<Gtk::Label>(build_splash, "messages")}
+ {
+     set_name("start-screen-window");
+-    set_title(Inkscape::inkscape_version());
++    set_title(Inkscape::is_rebranded() ? Inkscape::product_name() : Inkscape::inkscape_version());
+     set_focusable(true);
+     set_receives_default(true);
+     set_default_widget(*this);
+diff --git a/src/ui/widget/desktop-widget.cpp b/src/ui/widget/desktop-widget.cpp
+index 2d06f3d..5c6c234 100644
+--- a/src/ui/widget/desktop-widget.cpp
++++ b/src/ui/widget/desktop-widget.cpp
+@@ -36,6 +36,7 @@
+ #include "document.h"
+ #include "enums.h"
+ #include "helper/mathfns.h"
++#include "inkscape-version-info.h"
+ #include "inkscape-version.h"
+ #include "inkscape-window.h"
+ #include "inkscape.h"
+@@ -456,9 +457,10 @@ void SPDesktopWidget::_updateTitle()
+             Name += ")";
+         }
+ 
+-        Name += " - Inkscape";
++        Name += " - " + Inkscape::product_name();
+ 
+-        if (prefs->getBool("/options/versionintitle/value", true)) {
++        // The version is Inkscape's
++        if (!Inkscape::is_rebranded() && prefs->getBool("/options/versionintitle/value", true)) {
+             Name += " ";
+             Name += Inkscape::version_string;
+         }

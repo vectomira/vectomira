@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike <spike@localhost>
+Date: Tue, 22 Dec 2026 02:34:01 +0100
+Subject: [PATCH] Fix build with libc++
+
+Its string_view iterators are not pointers, and std::nothrow and std::vector need
+their own headers.
+---
+ src/io/split-path.cpp            | 12 ++++++------
+ src/io/stream/gzipstream.cpp     |  1 +
+ src/util/longest-common-suffix.h |  1 +
+ src/util/parse-int-range.cpp     |  5 +++--
+ 4 files changed, 11 insertions(+), 8 deletions(-)
+
+diff --git a/src/io/split-path.cpp b/src/io/split-path.cpp
+index 0629fcd..da70f5a 100644
+--- a/src/io/split-path.cpp
++++ b/src/io/split-path.cpp
+@@ -10,12 +10,12 @@
+ namespace Inkscape::IO {
+ 
+ using std::operator""sv;
+-using Range = std::ranges::subrange<char const *>;
++using Range = std::ranges::subrange<std::string_view::const_iterator>;
+ 
+ void action_relative(Range r, std::vector<std::string_view> &parts)
+ {
+     if (parts.empty() || parts.back() == ".."sv) {
+-        parts.emplace_back(r.begin(), std::ranges::distance(r)); // preserve '..'
++        parts.emplace_back(std::ranges::data(r), std::ranges::size(r)); // preserve '..'
+     } else {
+         parts.pop_back(); // apply '..'
+     }
+@@ -49,7 +49,7 @@ void action_unc(Range _r, std::vector<std::string_view> &parts)
+ void action_relative_drive_root(Range r, std::vector<std::string_view> &parts)
+ {
+     if (parts.size() <= 1 || parts.back() == ".."sv) {
+-        parts.emplace_back(r.begin(), std::ranges::distance(r)); // preserve '..'
++        parts.emplace_back(std::ranges::data(r), std::ranges::size(r)); // preserve '..'
+     } else {
+         parts.pop_back(); // apply '..'
+     }
+@@ -281,7 +281,7 @@ void split_path(std::string_view path, std::vector<std::string_view> &parts)
+ {
+     auto it = path | std::views::split("\\"sv);
+     for (auto r : it) {
+-        parts.emplace_back(r.begin(), std::ranges::distance(r));
++        parts.emplace_back(std::ranges::data(r), std::ranges::size(r));
+     }
+ }
+ 
+@@ -296,7 +296,7 @@ void split_path(std::string_view path, std::vector<std::string_view> &parts, Pat
+         if (std::ranges::equal(r, ".."sv)) {
+             parent_action(r, parts);
+         } else {
+-            parts.emplace_back(r.begin(), std::ranges::distance(r));
++            parts.emplace_back(std::ranges::data(r), std::ranges::size(r));
+         }
+     }
+ }
+@@ -409,7 +409,7 @@ void split_path(std::string_view path, std::vector<std::string_view> &parts, Pat
+         if (std::ranges::equal(r, ".."sv)) {
+             parent_action(r, parts);
+         } else {
+-            parts.emplace_back(r.begin(), std::ranges::distance(r));
++            parts.emplace_back(std::ranges::data(r), std::ranges::size(r));
+         }
+     }
+ }
+diff --git a/src/io/stream/gzipstream.cpp b/src/io/stream/gzipstream.cpp
+index d1aa760..051dfa1 100644
+--- a/src/io/stream/gzipstream.cpp
++++ b/src/io/stream/gzipstream.cpp
+@@ -20,6 +20,7 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <new>
+ #include <string>
+ 
+ namespace Inkscape
+diff --git a/src/util/longest-common-suffix.h b/src/util/longest-common-suffix.h
+index 1f7b228..7b7ac1c 100644
+--- a/src/util/longest-common-suffix.h
++++ b/src/util/longest-common-suffix.h
+@@ -15,6 +15,7 @@
+ 
+ #include <iterator>
+ #include <functional>
++#include <vector>
+ 
+ namespace Inkscape {
+ 
+diff --git a/src/util/parse-int-range.cpp b/src/util/parse-int-range.cpp
+index 7102234..397087a 100644
+--- a/src/util/parse-int-range.cpp
++++ b/src/util/parse-int-range.cpp
+@@ -40,7 +40,7 @@ template <typename T>
+ T from_chars(std::string_view const &v)
+ {
+     T result = 0;
+-    std::from_chars(v.begin(), v.end(), result);
++    std::from_chars(v.data(), v.data() + v.size(), result);
+     return result;
+ };
+ 
+@@ -99,7 +99,8 @@ std::set<unsigned> parseIntRange(std::string const &input, unsigned start, unsig
+             assert(false); // both groups above cannot be empty
+             break;
+         }
+-        pos = fetch(m, 0).end();
++        auto const whole = fetch(m, 0);
++        pos = whole.data() + whole.size();
+     }
+ 
+     return out;

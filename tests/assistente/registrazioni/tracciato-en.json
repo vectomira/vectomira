@@ -1,0 +1,23 @@
+{
+ "compito": "tracciato-en",
+ "registrata": "2026-12-22",
+ "versione": 1,
+ "risposte": [
+  {
+   "motivo": "end_turn",
+   "contenuto": [
+    {
+     "type": "text",
+     "text": "I can't convert the headline to true glyph outlines, because this editor has no font engine, so I haven't changed anything. The closest option is to redraw it with a Hershey stroke font, which turns the letters into paths but as single lines that look different from your current typeface. Would you like me to try that?"
+    }
+   ],
+   "uso": {
+    "ingresso": 2,
+    "scritturaCache": 797,
+    "letturaCache": 5270,
+    "uscita": 174
+   },
+   "modello": "claude-sonnet-5-6"
+  }
+ ]
+}

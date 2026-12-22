@@ -1,0 +1,86 @@
+Spike GTK4 nel browser: -sEMULATE_FUNCTION_POINTER_CASTS ammette al massimo 16 parametri
+nelle funzioni chiamate tramite puntatore, e PixopsLineFunc ne ha 17 (wasm-opt: "Fatal:
+max-func-params needs to be at least 17"). I due colori a 32 bit viaggiano in un solo
+intero a 64 bit. Alzare il limite di Binaryen romperebbe la ffi_call di
+build/patches/libffi, che conta su 16 parametri.
+
+--- a/gdk-pixbuf/pixops/pixops.c
++++ b/gdk-pixbuf/pixops/pixops.c
+@@ -65,13 +65,15 @@
+   double overall_alpha;
+ }; 
+ 
++/* At most 16 parameters: see build/patches/gdk-pixbuf/0002-*.patch.
++ * colors holds color1 in the high half and color2 in the low half. */
+ typedef guchar *(*PixopsLineFunc) (int *weights, int n_x, int n_y,
+ 				   guchar *dest, int dest_x, guchar *dest_end,
+ 				   int dest_channels, int dest_has_alpha,
+ 				   guchar **src, int src_channels,
+ 				   gboolean src_has_alpha, int x_init,
+ 				   int x_step, int src_width, int check_size,
+-				   guint32 color1, guint32 color2);
++				   guint64 colors);
+ typedef void (*PixopsPixelFunc)   (guchar *dest, int dest_x, int dest_channels,
+ 				   int dest_has_alpha, int src_has_alpha,
+ 				   int check_size, guint32 color1,
+@@ -697,7 +699,7 @@
+ 		guchar *dest, int dest_x, guchar *dest_end, int dest_channels, int dest_has_alpha,
+ 		guchar **src, int src_channels, gboolean src_has_alpha,
+ 		int x_init, int x_step, int src_width,
+-		int check_size, guint32 color1, guint32 color2)
++		int check_size, guint64 colors)
+ {
+   int x = x_init;
+   int i, j;
+@@ -773,7 +775,7 @@
+ 		       guchar *dest, int dest_x, guchar *dest_end, int dest_channels, int dest_has_alpha,
+ 		       guchar **src, int src_channels, gboolean src_has_alpha,
+ 		       int x_init, int x_step, int src_width,
+-		       int check_size, guint32 color1, guint32 color2)
++		       int check_size, guint64 colors)
+ {
+   int x = x_init;
+   guchar *src0 = src[0];
+@@ -873,9 +875,10 @@
+ 		      int dest_x, guchar *dest_end, int dest_channels,
+ 		      int dest_has_alpha, guchar **src, int src_channels,
+ 		      gboolean src_has_alpha, int x_init, int x_step,
+-		      int src_width, int check_size, guint32 color1,
+-		      guint32 color2)
++		      int src_width, int check_size, guint64 colors)
+ {
++  guint32 color1 = colors >> 32;
++  guint32 color2 = (guint32) colors;
+   int x = x_init;
+   int i, j;
+   int check_shift = get_check_shift (check_size);
+@@ -995,8 +998,7 @@
+ scale_line (int *weights, int n_x, int n_y, guchar *dest, int dest_x,
+ 	    guchar *dest_end, int dest_channels, int dest_has_alpha,
+ 	    guchar **src, int src_channels, gboolean src_has_alpha, int x_init,
+-	    int x_step, int src_width, int check_size, guint32 color1,
+-	    guint32 color2)
++	    int x_step, int src_width, int check_size, guint64 colors)
+ {
+   gint64 x = x_init;
+   int i, j;
+@@ -1098,7 +1100,7 @@
+ 		  guchar *dest_end, int dest_channels, int dest_has_alpha,
+ 		  guchar **src, int src_channels, gboolean src_has_alpha,
+ 		  int x_init, int x_step, int src_width,
+-		  int check_size, guint32 color1, guint32 color2)
++		  int check_size, guint64 colors)
+ {
+   int x = x_init;
+   guchar *src0 = src[0];
+@@ -1399,8 +1401,8 @@
+ 				 i + run_end_index * dest_channels,
+ 				 dest_channels, dest_has_alpha,
+ 				 line_bufs, src_channels, src_has_alpha,
+-				 x, x_step, src_width, check_size, tcolor1,
+-				 tcolor2);
++				 x, x_step, src_width, check_size,
++				 ((guint64) tcolor1 << 32) | tcolor2);
+ 
+       dest_x += (new_outbuf - outbuf) / dest_channels;
+ 

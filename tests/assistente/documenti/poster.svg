@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="600" height="800" viewBox="0 0 600 800" id="svg1">
+  <g inkscape:groupmode="layer" inkscape:label="Poster" id="layer1">
+    <rect id="background" width="600" height="800" x="0" y="0" style="fill:#fdf6e3"/>
+    <text id="headline" x="60" y="130" style="font-family:Georgia,serif;font-size:52px;fill:#1d3557"><tspan id="tspan1" x="60" y="130">Summer Market</tspan></text>
+    <text id="when" x="60" y="180" style="font-family:Georgia,serif;font-size:24px;fill:#457b9d">Saturday 12 July, 10:00</text>
+    <rect id="band" x="60" y="230" width="480" height="8" style="fill:#e63946"/>
+    <circle id="orange" cx="180" cy="420" r="80" style="fill:#f4a261"/>
+    <circle id="leaf" cx="320" cy="470" r="60" style="fill:#2a9d8f"/>
+    <circle id="berry" cx="430" cy="390" r="45" style="fill:#e63946"/>
+    <text id="where" x="60" y="740" style="font-family:Georgia,serif;font-size:22px;fill:#1d3557">Old Harbour Square</text>
+  </g>
+</svg>

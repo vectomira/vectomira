@@ -1,0 +1,35 @@
+From b10f84d0d14d64c2ac4602d38cfd30a4a2b91a08 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser
+Date: Tue, 22 Dec 2026 00:36:39 +0100
+Subject: [PATCH 50/53] Emscripten: no process spawning
+
+There are no processes in a browser: use gspawn-unsupported.c, which returns
+an error instead of failing at link or run time. Everything else that GLib
+builds on Unix (pipes, poll, glib-unix.h, gio-unix-2.0) is kept, because
+Emscripten implements it and GTK needs those headers.
+---
+ meson.build | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/meson.build b/meson.build
+index 16424ba..75bd4d0 100644
+--- a/meson.build
++++ b/meson.build
+@@ -296,7 +296,7 @@ glib_conf.set('ENABLE_NLS', 1)
+ glibconfig_conf.set('LT_CURRENT_MINUS_AGE', soversion)
+ 
+ process_spawn_allowed = true
+-if subsystem.startswith('tvos') or subsystem.startswith('watchos')
++if subsystem.startswith('tvos') or subsystem.startswith('watchos') or host_system == 'emscripten'
+   process_spawn_allowed = false
+ endif
+ 
+@@ -891,7 +891,7 @@ if host_system != 'windows' and cc.has_function('posix_memalign', prefix: '#incl
+ endif
+ 
+ # Check that posix_spawn() is usable; must use header
+-if cc.has_function('posix_spawn', prefix : '#include <spawn.h>')
++if process_spawn_allowed and cc.has_function('posix_spawn', prefix : '#include <spawn.h>')
+   glib_conf.set('HAVE_POSIX_SPAWN', 1)
+ endif
+ 

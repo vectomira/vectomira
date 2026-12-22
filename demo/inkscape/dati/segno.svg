@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- Segnaposto neutro al posto del logo di Inkscape, finche' il nome del prodotto e' provvisorio -->
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="#1f5fbf"/>
+  <path d="M14 44C24 14 40 50 50 20" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+  <rect x="9" y="39" width="10" height="10" rx="2" fill="#fff"/>
+  <rect x="45" y="15" width="10" height="10" rx="2" fill="#fff"/>
+</svg>

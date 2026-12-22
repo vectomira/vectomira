@@ -1,0 +1,30 @@
+{
+  "indirizzo": "demo/gtk4-demo/",
+  "vista": { "width": 1280, "height": 720 },
+  "ciclo": [
+    { "tipo": "click", "x": 70, "y": 140 },
+    { "tipo": "rotella", "x": 120, "y": 300, "dy": 100, "volte": 10, "pausaMs": 40 },
+    { "tipo": "rotella", "x": 120, "y": 300, "dy": -100, "volte": 15, "pausaMs": 40 },
+    { "tipo": "click", "x": 1116, "y": 23 },
+    { "tipo": "attesa", "ms": 500 },
+    { "tipo": "tasto", "tasto": "Escape" },
+    { "tipo": "attesa", "ms": 300 },
+    { "tipo": "click", "x": 90, "y": 23 },
+    { "tipo": "attesa", "ms": 500 },
+    { "tipo": "scrivi", "testo": "drawing", "pausaMs": 60 },
+    { "tipo": "attesa", "ms": 600 },
+    { "tipo": "click", "x": 35, "y": 23 },
+    { "tipo": "attesa", "ms": 900 },
+    { "tipo": "trascina", "x": 60, "y": 300, "x2": 130, "y2": 250, "passi": 12 },
+    { "tipo": "trascina", "x": 130, "y": 250, "x2": 210, "y2": 305, "passi": 12 },
+    { "tipo": "attesa", "ms": 300 },
+    { "tipo": "click", "x": 244, "y": 31 },
+    { "tipo": "attesa", "ms": 600 },
+    { "tipo": "click", "x": 90, "y": 23 },
+    { "tipo": "attesa", "ms": 600 }
+  ],
+  "verificaFinale": {
+    "azioni": [{ "tipo": "click", "x": 1116, "y": 23 }, { "tipo": "attesa", "ms": 800 }],
+    "area": { "x": 1003, "y": 40, "width": 227, "height": 120 }
+  }
+}

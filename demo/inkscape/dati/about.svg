@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="200" viewBox="0 0 560 200">
+  <!-- Immagine neutra della finestra Informazioni al posto di quelle di Inkscape. Senza nome: sta sopra, come testo -->
+  <rect width="560" height="200" fill="#e8eef7"/>
+  <path d="M60 150C180 -40 360 270 500 50" fill="none" stroke="#1f5fbf" stroke-width="8" stroke-linecap="round"/>
+  <path d="M60 150L180 -40M500 50L360 270" stroke="#7f9fcf" stroke-width="2" stroke-dasharray="6 5"/>
+  <rect x="50" y="140" width="20" height="20" rx="3" fill="#fff" stroke="#1f5fbf" stroke-width="4"/>
+  <rect x="490" y="40" width="20" height="20" rx="3" fill="#fff" stroke="#1f5fbf" stroke-width="4"/>
+</svg>

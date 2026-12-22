@@ -1,0 +1,38 @@
+Spike GTK4 nel browser, su Emscripten:
+- dependency('threads') diventerebbe -pthread, anche nel .pc; lo spike e' single thread;
+- la divisione in virgola mobile di wasm segue IEEE 754, ma in cross-build Meson lo
+  presume solo per gcc e clang e l'id di emcc e' 'emscripten';
+- -ffast-math rende indefinito l'uso di INFINITY (graphene_box_empty e infinite):
+  clang lo segnala, quindi gli infiniti e i NaN tornano ammessi.
+
+--- a/meson.build
++++ b/meson.build
+@@ -116,6 +116,10 @@
+ endif
+ 
+ common_cflags = cc.get_supported_arguments(test_cflags)
++if host_system == 'emscripten'
++  # after -ffast-math: graphene_box_t relies on infinities
++  common_cflags += '-fno-finite-math-only'
++endif
+ 
+ # MSVC: Let C4819 error out if we do not have the -utf-8 compiler flag
+ if cc.get_id() == 'msvc'
+@@ -132,7 +136,7 @@
+ 
+ # Required dependencies
+ mathlib = cc.find_library('m', required: false)
+-threadlib = dependency('threads')
++threadlib = host_system == 'emscripten' ? dependency('', required: false) : dependency('threads')
+ 
+ # Headers
+ test_headers = [
+@@ -273,7 +277,7 @@
+ }
+ '''
+ if meson.is_cross_build()
+-  ieee754_float_div = meson.get_external_property('ieee754_float_div', cc.get_id() in ['gcc', 'clang'])
++  ieee754_float_div = meson.get_external_property('ieee754_float_div', cc.get_id() in ['gcc', 'clang', 'emscripten'])
+   message('Cross-building, assuming IEEE 754 division:', ieee754_float_div)
+ else
+   ieee754_float_div = cc.run(float_division_prog, name: 'IEEE 754 floating-point division').returncode() == 0

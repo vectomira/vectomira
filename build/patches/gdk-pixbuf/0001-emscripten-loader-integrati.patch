@@ -1,0 +1,31 @@
+Spike GTK4 nel browser, su Emscripten:
+- niente moduli: i loader sono tutti nella libreria, quindi niente dlopen e nessuna
+  ricerca di loaders.cache all'avvio;
+- niente gdk-pixbuf-csource, gdk-pixbuf-pixdata e gdk-pixbuf-query-loaders, che
+  sarebbero programmi wasm inutili.
+
+--- a/meson.build
++++ b/meson.build
+@@ -245,6 +245,9 @@
+ else
+   build_modules = subproject('glib').get_variable('g_module_impl') != '0'
+ endif
++if host_system == 'emscripten'
++  build_modules = false
++endif
+ gdk_pixbuf_conf.set('USE_GMODULE', build_modules)
+ 
+ # Loader dependencies
+--- a/gdk-pixbuf/meson.build
++++ b/gdk-pixbuf/meson.build
+@@ -399,6 +399,10 @@
+   [ 'gdk-pixbuf-query-loaders', [ 'queryloaders.c' ] ],
+ ]
+ 
++if host_system == 'emscripten'
++  gdkpixbuf_bin = []
++endif
++
+ foreach bin: gdkpixbuf_bin
+   bin_name = bin[0]
+   bin_source = bin.get(1, bin_name + '.c')

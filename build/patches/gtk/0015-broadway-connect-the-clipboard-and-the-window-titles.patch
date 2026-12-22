@@ -1,0 +1,509 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: spike GTK4 nel browser <spike@localhost>
+Date: Tue, 22 Dec 2026 03:27:25 +0100
+Subject: [PATCH 15/15] broadway: connect the clipboard and the window titles
+ with the page
+
+Text, SVG and PNG images go to the system clipboard when the application
+copies something, and the page passes the system clipboard before the key
+press that pastes it. Contents are always passed as a whole: a page can't
+read the system clipboard when the application happens to ask for it.
+
+The page also gets the title of every window, for the browser tab.
+---
+ gdk/broadway/broadway-output.c       |  13 +
+ gdk/broadway/broadway-page.h         |   6 +
+ gdk/broadway/gdkclipboard-broadway.c | 348 +++++++++++++++++++++++++++
+ gdk/broadway/gdkclipboard-broadway.h |  16 ++
+ gdk/broadway/gdkdisplay-broadway.c   |   7 +
+ gdk/broadway/gdksurface-broadway.c   |   6 +
+ gdk/broadway/meson.build             |   1 +
+ 7 files changed, 397 insertions(+)
+ create mode 100644 gdk/broadway/gdkclipboard-broadway.c
+ create mode 100644 gdk/broadway/gdkclipboard-broadway.h
+
+diff --git a/gdk/broadway/broadway-output.c b/gdk/broadway/broadway-output.c
+index 4a79805..7b6ba47 100644
+--- a/gdk/broadway/broadway-output.c
++++ b/gdk/broadway/broadway-output.c
+@@ -83,6 +83,19 @@ broadway_page_open (void)
+   return broadway_page_js_open ();
+ }
+ 
++EM_JS_DEPS (broadway_page, "$UTF8ToString");
++
++EM_JS (void, broadway_page_js_title, (int id, const char *title), {
++  globalThis.gtkBroadwayPage.title?.(id, UTF8ToString(title));
++})
++
++void
++broadway_page_set_title (int         id,
++                         const char *title)
++{
++  broadway_page_js_title (id, title);
++}
++
+ static void
+ broadway_output_send_cmd (BroadwayOutput *output,
+                           gboolean fin, BroadwayWSOpCode code,
+diff --git a/gdk/broadway/broadway-page.h b/gdk/broadway/broadway-page.h
+index d238920..19cc593 100644
+--- a/gdk/broadway/broadway-page.h
++++ b/gdk/broadway/broadway-page.h
+@@ -22,6 +22,10 @@
+  *                    page must send its size before open() returns.
+  *   receive(buffer)  an ArrayBuffer with commands for broadway.js. The page
+  *                    owns it.
++ *   clipboardWrite(items)  optional. The application copied something: a Map
++ *                    from mime type to Uint8Array. For the other direction see
++ *                    gdkclipboard-broadway.c.
++ *   title(id, title) optional. The title of the window with this surface id.
+  */
+ #pragma once
+ 
+@@ -34,6 +38,8 @@ typedef struct _BroadwayClient BroadwayClient;
+ 
+ /* broadway-output.c */
+ gboolean         broadway_page_open                 (void);
++void             broadway_page_set_title            (int                    id,
++                                                     const char            *title);
+ 
+ /* broadway-server.c. Returns NULL if there is no page. */
+ BroadwayServer * broadway_server_page_new           (void);
+diff --git a/gdk/broadway/gdkclipboard-broadway.c b/gdk/broadway/gdkclipboard-broadway.c
+new file mode 100644
+index 0000000..490a778
+--- /dev/null
++++ b/gdk/broadway/gdkclipboard-broadway.c
+@@ -0,0 +1,348 @@
++/* GDK - The GIMP Drawing Kit
++ *
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++
++/* The clipboard inside a web page (GTK_BROADWAY_IN_PAGE).
++ *
++ * A page can't look at the system clipboard whenever it likes, so nothing is
++ * negotiated here: contents are passed on as a whole, in both directions.
++ *
++ * Copy: when the application sets the clipboard, the formats that browsers
++ * accept are written out and given to gtkBroadwayPage.clipboardWrite().
++ *
++ * Paste: before it sends the key press that will paste, the page passes the
++ * system clipboard with gtk_broadway_page_clipboard_add() for every format,
++ * then _commit(). For the application those are contents of another program.
++ */
++
++#include "config.h"
++
++#include "gdkclipboard-broadway.h"
++
++#include "gdkcontentformats.h"
++#include "gdkdisplay.h"
++
++#include <emscripten/emscripten.h>
++#include <gio/gio.h>
++
++struct _GdkBroadwayClipboard
++{
++  GdkClipboard parent;
++
++  GHashTable *contents;  /* From the page: interned mime type -> GBytes */
++
++  GHashTable *outgoing;  /* To the page: interned mime type -> GBytes */
++  GCancellable *cancellable;
++  guint write_id;
++  guint n_format;
++};
++
++G_DEFINE_TYPE (GdkBroadwayClipboard, gdk_broadway_clipboard, GDK_TYPE_CLIPBOARD)
++
++/* What Chromium, Firefox and Safari can put on the system clipboard. The page
++ * leaves out what its browser doesn't support. */
++static const char *page_formats[] = {
++  "text/plain;charset=utf-8",
++  "text/plain",
++  "image/svg+xml",
++  "image/png",
++};
++
++EM_JS_DEPS (gdk_broadway_clipboard, "$UTF8ToString");
++
++EM_JS (void, broadway_page_js_clipboard_item, (const char *mime_type, const void *data, int size), {
++  const page = globalThis.gtkBroadwayPage;
++  (page.clipboardItems = page.clipboardItems || new Map()).set(UTF8ToString(mime_type), HEAPU8.slice(data, data + size));
++})
++
++EM_JS (void, broadway_page_js_clipboard_write, (void), {
++  const page = globalThis.gtkBroadwayPage;
++  const items = page.clipboardItems;
++  page.clipboardItems = undefined;
++  if (items)
++    page.clipboardWrite?.(items);
++})
++
++/* {{{ Copy */
++
++static void write_next_format (GdkBroadwayClipboard *self);
++
++static void
++write_format_done (GObject      *source,
++                   GAsyncResult *result,
++                   gpointer      data)
++{
++  GdkBroadwayClipboard *self = GDK_BROADWAY_CLIPBOARD (source);
++  GMemoryOutputStream *stream = data;
++  GError *error = NULL;
++
++  if (gdk_clipboard_write_finish (GDK_CLIPBOARD (self), result, &error) &&
++      g_output_stream_close (G_OUTPUT_STREAM (stream), NULL, &error))
++    {
++      GBytes *bytes = g_memory_output_stream_steal_as_bytes (stream);
++
++      if (g_bytes_get_size (bytes) > 0)
++        g_hash_table_replace (self->outgoing, (gpointer) page_formats[self->n_format], g_bytes_ref (bytes));
++      g_bytes_unref (bytes);
++    }
++
++  if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++    {
++      if (error)
++        g_warning ("Can't copy %s to the clipboard of the page: %s", page_formats[self->n_format], error->message);
++      self->n_format++;
++      write_next_format (self);
++    }
++
++  g_clear_error (&error);
++  g_object_unref (stream);
++  g_object_unref (self);
++}
++
++static void
++write_next_format (GdkBroadwayClipboard *self)
++{
++  GdkClipboard *clipboard = GDK_CLIPBOARD (self);
++  GdkContentFormats *formats = gdk_clipboard_get_formats (clipboard);
++  GOutputStream *stream;
++  GHashTableIter iter;
++  gpointer mime_type, bytes;
++
++  for (; self->n_format < G_N_ELEMENTS (page_formats); self->n_format++)
++    {
++      const char *format = page_formats[self->n_format];
++
++      if (!gdk_content_formats_contain_mime_type (formats, format))
++        continue;
++      /* The same text in another encoding */
++      if (g_str_equal (format, "text/plain") && g_hash_table_size (self->outgoing) > 0)
++        continue;
++
++      g_object_ref (self);
++      stream = g_memory_output_stream_new_resizable ();
++      gdk_clipboard_write_async (clipboard,
++                                 g_intern_string (format),
++                                 stream,
++                                 G_PRIORITY_DEFAULT,
++                                 self->cancellable,
++                                 write_format_done,
++                                 stream);
++      return;
++    }
++
++  g_hash_table_iter_init (&iter, self->outgoing);
++  while (g_hash_table_iter_next (&iter, &mime_type, &bytes))
++    {
++      gsize size;
++      gconstpointer data = g_bytes_get_data (bytes, &size);
++
++      broadway_page_js_clipboard_item (mime_type, data, size);
++    }
++  broadway_page_js_clipboard_write ();
++  g_hash_table_remove_all (self->outgoing);
++}
++
++static gboolean
++start_write (gpointer data)
++{
++  GdkBroadwayClipboard *self = data;
++
++  self->write_id = 0;
++  self->n_format = 0;
++  g_hash_table_remove_all (self->outgoing);
++  self->cancellable = g_cancellable_new ();
++  write_next_format (self);
++
++  return G_SOURCE_REMOVE;
++}
++
++static void
++cancel_write (GdkBroadwayClipboard *self)
++{
++  g_clear_handle_id (&self->write_id, g_source_remove);
++  if (self->cancellable)
++    g_cancellable_cancel (self->cancellable);
++  g_clear_object (&self->cancellable);
++}
++
++static gboolean
++gdk_broadway_clipboard_claim (GdkClipboard       *clipboard,
++                              GdkContentFormats  *formats,
++                              gboolean            local,
++                              GdkContentProvider *content)
++{
++  GdkBroadwayClipboard *self = GDK_BROADWAY_CLIPBOARD (clipboard);
++
++  cancel_write (self);
++
++  /* Not from here: the application is still busy copying */
++  if (local && content)
++    self->write_id = g_idle_add_full (G_PRIORITY_DEFAULT, start_write, self, NULL);
++
++  return GDK_CLIPBOARD_CLASS (gdk_broadway_clipboard_parent_class)->claim (clipboard, formats, local, content);
++}
++
++/* }}} */
++/* {{{ Paste */
++
++static void
++gdk_broadway_clipboard_read_async (GdkClipboard        *clipboard,
++                                   GdkContentFormats   *formats,
++                                   int                  io_priority,
++                                   GCancellable        *cancellable,
++                                   GAsyncReadyCallback  callback,
++                                   gpointer             user_data)
++{
++  GdkBroadwayClipboard *self = GDK_BROADWAY_CLIPBOARD (clipboard);
++  const char * const *mime_types;
++  GTask *task;
++  gsize i, n;
++
++  task = g_task_new (clipboard, cancellable, callback, user_data);
++  g_task_set_priority (task, io_priority);
++  g_task_set_source_tag (task, gdk_broadway_clipboard_read_async);
++
++  mime_types = gdk_content_formats_get_mime_types (formats, &n);
++  for (i = 0; i < n; i++)
++    {
++      GBytes *bytes = g_hash_table_lookup (self->contents, g_intern_string (mime_types[i]));
++
++      if (bytes)
++        {
++          g_task_set_task_data (task, (gpointer) g_intern_string (mime_types[i]), NULL);
++          g_task_return_pointer (task, g_memory_input_stream_new_from_bytes (bytes), g_object_unref);
++          g_object_unref (task);
++          return;
++        }
++    }
++
++  g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
++                           "No compatible formats to transfer clipboard contents.");
++  g_object_unref (task);
++}
++
++static GInputStream *
++gdk_broadway_clipboard_read_finish (GdkClipboard  *clipboard,
++                                    GAsyncResult  *result,
++                                    const char   **out_mime_type,
++                                    GError       **error)
++{
++  g_return_val_if_fail (g_task_is_valid (result, clipboard), NULL);
++
++  /* Started before the clipboard changed owner */
++  if (g_task_get_source_tag (G_TASK (result)) != gdk_broadway_clipboard_read_async)
++    return GDK_CLIPBOARD_CLASS (gdk_broadway_clipboard_parent_class)->read_finish (clipboard, result, out_mime_type, error);
++
++  if (out_mime_type)
++    *out_mime_type = g_task_get_task_data (G_TASK (result));
++
++  return g_task_propagate_pointer (G_TASK (result), error);
++}
++
++static GHashTable *
++contents_new (void)
++{
++  return g_hash_table_new_full (NULL, NULL, NULL, (GDestroyNotify) g_bytes_unref);
++}
++
++static GHashTable *incoming;
++static guint incoming_id;
++
++EMSCRIPTEN_KEEPALIVE void *
++gtk_broadway_page_clipboard_alloc (gsize size)
++{
++  return g_malloc (size);
++}
++
++/* Takes both allocations. mime_type ends with a 0. */
++EMSCRIPTEN_KEEPALIVE void
++gtk_broadway_page_clipboard_add (char  *mime_type,
++                                 void  *data,
++                                 gsize  size)
++{
++  if (!incoming)
++    incoming = contents_new ();
++  g_hash_table_replace (incoming, (gpointer) g_intern_string (mime_type), g_bytes_new_take (data, size));
++  g_free (mime_type);
++}
++
++static gboolean
++take_incoming (gpointer unused)
++{
++  GdkDisplay *display = gdk_display_get_default ();
++  GdkClipboard *clipboard = display ? gdk_display_get_clipboard (display) : NULL;
++  GdkContentFormatsBuilder *builder;
++  GdkContentFormats *formats;
++  GHashTableIter iter;
++  gpointer mime_type;
++
++  incoming_id = 0;
++  if (!GDK_IS_BROADWAY_CLIPBOARD (clipboard))
++    {
++      g_clear_pointer (&incoming, g_hash_table_unref);
++      return G_SOURCE_REMOVE;
++    }
++
++  builder = gdk_content_formats_builder_new ();
++  g_hash_table_iter_init (&iter, incoming);
++  while (g_hash_table_iter_next (&iter, &mime_type, NULL))
++    gdk_content_formats_builder_add_mime_type (builder, mime_type);
++  formats = gdk_content_formats_builder_free_to_formats (builder);
++
++  g_hash_table_unref (GDK_BROADWAY_CLIPBOARD (clipboard)->contents);
++  GDK_BROADWAY_CLIPBOARD (clipboard)->contents = g_steal_pointer (&incoming);
++  gdk_clipboard_claim_remote (clipboard, formats);
++  gdk_content_formats_unref (formats);
++
++  return G_SOURCE_REMOVE;
++}
++
++/* Only queues, like gtk_broadway_page_input(), but ahead of the input: the
++ * key press that follows finds the new contents. */
++EMSCRIPTEN_KEEPALIVE void
++gtk_broadway_page_clipboard_commit (void)
++{
++  if (incoming && !incoming_id)
++    incoming_id = g_idle_add_full (G_PRIORITY_HIGH, take_incoming, NULL, NULL);
++}
++
++/* }}} */
++
++static void
++gdk_broadway_clipboard_finalize (GObject *object)
++{
++  GdkBroadwayClipboard *self = GDK_BROADWAY_CLIPBOARD (object);
++
++  cancel_write (self);
++  g_hash_table_unref (self->contents);
++  g_hash_table_unref (self->outgoing);
++
++  G_OBJECT_CLASS (gdk_broadway_clipboard_parent_class)->finalize (object);
++}
++
++static void
++gdk_broadway_clipboard_class_init (GdkBroadwayClipboardClass *class)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (class);
++  GdkClipboardClass *clipboard_class = GDK_CLIPBOARD_CLASS (class);
++
++  object_class->finalize = gdk_broadway_clipboard_finalize;
++
++  clipboard_class->claim = gdk_broadway_clipboard_claim;
++  clipboard_class->read_async = gdk_broadway_clipboard_read_async;
++  clipboard_class->read_finish = gdk_broadway_clipboard_read_finish;
++}
++
++static void
++gdk_broadway_clipboard_init (GdkBroadwayClipboard *self)
++{
++  self->contents = contents_new ();
++  self->outgoing = contents_new ();
++}
++
++GdkClipboard *
++gdk_broadway_clipboard_new (GdkDisplay *display)
++{
++  return g_object_new (GDK_TYPE_BROADWAY_CLIPBOARD, "display", display, NULL);
++}
+diff --git a/gdk/broadway/gdkclipboard-broadway.h b/gdk/broadway/gdkclipboard-broadway.h
+new file mode 100644
+index 0000000..75b9357
+--- /dev/null
++++ b/gdk/broadway/gdkclipboard-broadway.h
+@@ -0,0 +1,16 @@
++/* GDK - The GIMP Drawing Kit
++ *
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++#pragma once
++
++#include "gdkclipboardprivate.h"
++
++G_BEGIN_DECLS
++
++#define GDK_TYPE_BROADWAY_CLIPBOARD (gdk_broadway_clipboard_get_type ())
++G_DECLARE_FINAL_TYPE (GdkBroadwayClipboard, gdk_broadway_clipboard, GDK, BROADWAY_CLIPBOARD, GdkClipboard)
++
++GdkClipboard * gdk_broadway_clipboard_new (GdkDisplay *display);
++
++G_END_DECLS
+diff --git a/gdk/broadway/gdkdisplay-broadway.c b/gdk/broadway/gdkdisplay-broadway.c
+index e7a11f3..91591b8 100644
+--- a/gdk/broadway/gdkdisplay-broadway.c
++++ b/gdk/broadway/gdkdisplay-broadway.c
+@@ -23,6 +23,9 @@
+ #include "config.h"
+ 
+ #include "gdkdisplay-broadway.h"
++#ifdef GTK_BROADWAY_IN_PAGE
++#include "gdkclipboard-broadway.h"
++#endif
+ 
+ #include "gdkcairocontext-broadway.h"
+ #include "gdkdisplay.h"
+@@ -222,6 +225,10 @@ _gdk_broadway_display_open (const char *display_name)
+       return NULL;
+     }
+ 
++#ifdef GTK_BROADWAY_IN_PAGE
++  display->clipboard = gdk_broadway_clipboard_new (display);
++#endif
++
+   g_signal_emit_by_name (display, "opened");
+ 
+   return display;
+diff --git a/gdk/broadway/gdksurface-broadway.c b/gdk/broadway/gdksurface-broadway.c
+index c9f88ed..15c7993 100644
+--- a/gdk/broadway/gdksurface-broadway.c
++++ b/gdk/broadway/gdksurface-broadway.c
+@@ -28,6 +28,9 @@
+ #include "gdksurface-broadway.h"
+ 
+ #include "gdkbroadwaydisplay.h"
++#ifdef GTK_BROADWAY_IN_PAGE
++#include "broadway-page.h"
++#endif
+ #include "gdkdeviceprivate.h"
+ #include "gdkdisplay-broadway.h"
+ #include "gdkdevice-broadway.h"
+@@ -840,6 +843,9 @@ static void
+ gdk_broadway_surface_set_title (GdkSurface  *surface,
+                                 const char *title)
+ {
++#ifdef GTK_BROADWAY_IN_PAGE
++  broadway_page_set_title (GDK_BROADWAY_SURFACE (surface)->id, title ? title : "");
++#endif
+ }
+ 
+ static void
+diff --git a/gdk/broadway/meson.build b/gdk/broadway/meson.build
+index 5f8ab65..146bcc7 100644
+--- a/gdk/broadway/meson.build
++++ b/gdk/broadway/meson.build
+@@ -55,6 +55,7 @@ gdk_broadway_cargs = []
+ if host_machine.system() == 'emscripten'
+   # Broadway client, server and browser in one web page, see broadway-page.h
+   gdk_broadway_cargs += '-DGTK_BROADWAY_IN_PAGE'
++  gdk_broadway_sources += files('gdkclipboard-broadway.c')
+ endif
+ 
+ libgdk_broadway = static_library('gdk-broadway',
