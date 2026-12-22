@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # File virtuali di Inkscape in demo/inkscape/dist/. Si possono rifare da soli, senza ricollegare il wasm.
 #   dati.data, estensioni.data (con i loro .js)   caricati prima di main: i file che installa CMake; menu e dialoghi delle estensioni
-#   cjk.otf, cjk-tutti.otf, zh_CN-*.mo            scaricati da lingua.js solo quando servono
+#   *.ttf, *.otf, zh_CN-*.mo                      scaricati da lingua.js solo quando servono (caratteri.sh, cjk.sh)
 source "$(dirname "$0")/../../build/lib.sh"
 here="$SPIKE_ROOT/demo/inkscape"
 root="$BLD/inkscape-dati"
@@ -36,9 +36,10 @@ pacchetto estensioni "$est" usr@/usr
 # Cinese. Traduzioni di Inkscape (GPL-2.0+) e di GTK (LGPL-2.1+), dai rispettivi sorgenti
 msgfmt -o "$here/dist/zh_CN-inkscape.mo" "$SRC/inkscape/po/zh_CN.po"
 msgfmt -o "$here/dist/zh_CN-gtk40.mo" "$SRC/gtk/po/zh_CN.po"
+bash "$here/caratteri.sh"
 bash "$here/cjk.sh"
 # Un file che manca non deve passare inosservato: senza font il testo diventa riquadri, senza errori
-for f in cjk.otf cjk-tutti.otf zh_CN-inkscape.mo zh_CN-gtk40.mo estensioni.data dati.data; do
+for f in cjk.otf cjk-tutti.otf noto-serif-sc.otf noto-serif-sc-full.otf {NotoSerif-{Regular,Italic,Bold,BoldItalic},NotoSansMono-{Regular,Bold},GreatVibes-Regular,Anton-Regular}.ttf zh_CN-inkscape.mo zh_CN-gtk40.mo estensioni.data dati.data; do
   [ "$(stat -c %s "$here/dist/$f" 2>/dev/null || echo 0)" -gt 50000 ] || { echo "ERRORE: dist/$f manca o e' troppo piccolo" >&2; exit 1; }
 done
-ls -l "$here"/dist/*.{data,otf,mo}
+ls -l "$here"/dist/*.{data,otf,ttf,mo}

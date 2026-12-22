@@ -43,6 +43,6 @@ senza_nome() {
 }
 [ -z "${RILASCIO:-}" ] || senza_nome "${USCITA:-$here/dist}"/inkscape.{js,wasm}
 # Per il sito, che prende tutti i .js di dist/. La demo usa gli originali.
-cp "$here/pagina.js" "$here/lingua.js" "${USCITA:-$here/dist}/"
+cp "$here/pagina.js" "$here/caratteri.js" "$here/lingua.js" "${USCITA:-$here/dist}/"
 [ -n "${SOLO_LINK:-}" ] || bash "$here/dati.sh"
 [ -z "${RILASCIO:-}" ] || [ -n "${SOLO_LINK:-}" ] || senza_nome "$here"/dist/{dati,estensioni}.js

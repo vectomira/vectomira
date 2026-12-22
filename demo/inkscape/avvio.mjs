@@ -54,6 +54,7 @@ Module.preRun.push(() => {
   for (const [via, dati] of file) { FS.mkdirTree(via.slice(0, via.lastIndexOf('/')) || '/'); FS.writeFile(via, dati); }
   Promise.all(file.map(([, dati]) => inkscapeLanguage.ready(dati))).finally(() => Module.removeRunDependency('file'));
 });
+await carica('caratteri.js');
 await carica('lingua.js');
 await carica('pagina.js');
 if (query.get('selettore') === 'gtk') { delete inkscapePage.chooseOpen; delete inkscapePage.chooseSave; }

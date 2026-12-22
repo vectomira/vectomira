@@ -1,17 +1,21 @@
-// Cinese per Inkscape in pagina: interfaccia tradotta e caratteri. Va caricato dopo gtk-shell.js e prima di pagina.js.
+// Interfaccia cinese e caratteri a richiesta. Va caricato dopo gtk-shell.js e caratteri.js, prima di pagina.js.
 //
-//  - La lingua e' quella dell'attributo lang della pagina. "zh...": traduzioni e font si scaricano prima dell'avvio.
-//  - Altrimenti niente, finche' nel programma non sta per entrare un testo con caratteri dell'Asia orientale. Le strade
-//    sono poche e passano tutte dalla pagina, che puo' aspettare: file, appunti, metodo di input, estensioni, assistente.
-//    Ognuna chiama inkscapeLanguage.ready(testo) prima di consegnarlo.
-//  - cjk.otf copre i caratteri comuni; cjk-tutti.otf arriva solo per un carattere che manca nel primo (vedi cjk.sh).
+//  - La lingua e' quella dell'attributo lang della pagina. "zh...": traduzioni e font cinese si scaricano prima dell'avvio.
+//  - Gli altri caratteri no, finche' nel programma non sta per entrare un testo che li nomina o, per il cinese, che ne ha
+//    bisogno. Le strade sono poche e passano tutte dalla pagina, che puo' aspettare: file, appunti, metodo di input,
+//    estensioni, assistente. Ognuna chiama inkscapeLanguage.ready(testo) prima di consegnarlo.
+//  - I latini (3 MB) arrivano comunque in sottofondo, BACKGROUND ms dopo la prima finestra: cosi' sono nel menu dei
+//    caratteri. Il cinese con grazie anche, ma solo nell'interfaccia cinese o dopo il primo testo cinese.
+//  - Del cinese ci sono due file per stile: i caratteri comuni, e tutti, chiesto solo per uno che manca nel primo (cjk.sh).
 //
-// L'altra meta' e' inkscape_page_add_font() in src/page-api.cpp. Prova: tests/prodotto.spec.mjs.
+// Le famiglie sono in caratteri.js. L'altra meta' e' inkscape_page_add_font() in src/page-api.cpp.
+// Prove: tests/caratteri.spec.mjs, tests/prodotto.spec.mjs.
 (() => {
   'use strict';
   const zh = /^zh/i.test(document.documentElement.lang);
   const FONTS = '/usr/share/fonts', MESSAGES = '/usr/share/locale/zh_CN/LC_MESSAGES';
-  const COMMON = 'cjk.otf', ALL = 'cjk-tutti.otf';
+  const CONFIG = '/usr/share/inkscape-page/fonts.conf', BACKGROUND = 5000;
+  const { FAMILIES, config, named } = inkscapeFonts, { sansSC, serifSC } = FAMILIES, COMMON = sansSC.files[0];
   // Sinogrammi, kana, punteggiatura e forme a larghezza piena. Niente hangul: i due font non lo hanno
   const CJK = /[\u2e80-\u312f\u3190-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud88d][\udc00-\udfff]/gu;
 
@@ -21,31 +25,36 @@
     return new Uint8Array(await r.arrayBuffer());
   }
 
-  /** Caratteri di un font: la tabella "cmap" di formato 12, che copre tutto Unicode. */
+  /** Caratteri di un font, dalla tabella "cmap": formato 12, o 4 se nessuno supera U+FFFF (i sottoinsiemi di cjk.sh). */
   function coverage(font) {
-    const v = new DataView(font.buffer, font.byteOffset, font.byteLength), ranges = [];
+    const v = new DataView(font.buffer, font.byteOffset, font.byteLength), tables = new Map(); // formato -> posizione
     for (let t = 12; t < 12 + 16 * v.getUint16(4); t += 16) {
       if (v.getUint32(t) !== 0x636d6170) continue; // "cmap"
       const cmap = v.getUint32(t + 8);
       for (let i = 0; i < v.getUint16(cmap + 2); i++) {
         const at = cmap + v.getUint32(cmap + 4 + 8 * i + 4);
-        if (v.getUint16(at) !== 12) continue;
-        for (let g = 0; g < v.getUint32(at + 12); g++) ranges.push([v.getUint32(at + 16 + 12 * g), v.getUint32(at + 20 + 12 * g)]);
-        return (c) => {
-          let low = 0, high = ranges.length - 1;
-          while (low <= high) {
-            const middle = (low + high) >> 1;
-            if (c < ranges[middle][0]) high = middle - 1; else if (c > ranges[middle][1]) low = middle + 1; else return true;
-          }
-          return false;
-        };
+        tables.set(v.getUint16(at), at);
       }
     }
-    return () => false;
+    const ranges = [], full = tables.get(12), short = tables.get(4);
+    if (full) {
+      for (let g = 0; g < v.getUint32(full + 12); g++) ranges.push([v.getUint32(full + 16 + 12 * g), v.getUint32(full + 20 + 12 * g)]);
+    } else if (short) {
+      const size = v.getUint16(short + 6); // due byte per intervallo: prima tutte le fini, poi tutti gli inizi
+      for (let g = 0; g < size; g += 2) ranges.push([v.getUint16(short + 16 + size + g), v.getUint16(short + 14 + g)]);
+    }
+    return (c) => {
+      let low = 0, high = ranges.length - 1;
+      while (low <= high) {
+        const middle = (low + high) >> 1;
+        if (c < ranges[middle][0]) high = middle - 1; else if (c > ranges[middle][1]) low = middle + 1; else return true;
+      }
+      return false;
+    };
   }
 
   // ---------------------------------------------------------------- font
-  let has = () => false;
+  const has = new Map(); // file del cinese comune -> funzione: ha questo carattere?
   const loading = new Map(); // nome -> promessa
   const added = new Map(); // percorso -> funzione da chiamare quando Inkscape l'ha aggiunto
   globalThis.inkscapeFontAdded = (path) => added.get(path)?.();
@@ -54,7 +63,7 @@
     if (!loading.has(name)) {
       const work = (async () => {
         const data = await download(name), path = `${FONTS}/${name}`;
-        if (name === COMMON) has = coverage(data);
+        if (name === COMMON || name === serifSC.files[0]) has.set(name, coverage(data));
         FS.mkdirTree(FONTS);
         FS.writeFile(path, data);
         if (!started) return; // Fontconfig legge la cartella all'avvio
@@ -90,19 +99,58 @@
         const c = h ? parseInt(h, 16) : +d;
         return c <= 0x10ffff ? String.fromCodePoint(c) : '';
       }) : text;
-      const characters = new Set(plain.match(CJK));
-      if (!characters.size) return;
-      await addFont(COMMON);
-      if ([...characters].some((c) => !has(c.codePointAt(0)))) await addFont(ALL);
+      const characters = [...new Set(plain.match(CJK))], wanted = named(plain);
+      if (characters.length) {
+        wanted.add('sansSC'); // anche per i testi che non dicono la famiglia
+        if (wanted.has('serif') || wanted.has('script')) wanted.add('serifSC');
+      }
+      let failed = null;
+      await Promise.all([...wanted].map(async (key) => {
+        const { files, all, chinese } = FAMILIES[key];
+        try {
+          await Promise.all(files.map(addFont));
+          if (all && characters.some((c) => !has.get(files[0])(c.codePointAt(0)))) await addFont(all);
+        } catch (error) {
+          console.warn(`Font: ${error}`);
+          if (failed !== 'chinese') failed = chinese && characters.length ? 'chinese' : 'other';
+        }
+      }));
+      if (failed) globalThis.inkscapePage?.fontMissing?.(failed);
+      if (characters.length) background([serifSC]);
     } catch (error) {
       console.warn(`Font: ${error}`);
-      globalThis.inkscapePage?.fontMissing?.();
     }
+  }
+
+  /** Un file alla volta, con una pausa: aggiungerne uno rifa' l'elenco dei caratteri dell'interfaccia. */
+  let queue = Promise.resolve();
+  function background(families) {
+    if (navigator.connection?.saveData) return;
+    queue = queue.then(async () => {
+      await windowOpen;
+      for (const name of families.flatMap((f) => f.files)) {
+        if (loading.has(name)) continue;
+        await new Promise((ok) => setTimeout(ok, 200));
+        await addFont(name).catch((error) => console.warn(`Font: ${error}`)); // quando servira' si riprova
+      }
+    });
+  }
+  let opened;
+  const windowOpen = new Promise((ok) => { opened = ok; });
+  /** Il testo che l'utente sta per scrivere ha lo stile dell'ultima volta: sta nelle sue preferenze. */
+  function textToolStyle() {
+    try {
+      const text = FS.readFile(`${ENV.INKSCAPE_PROFILE_DIR}/preferences.xml`, { encoding: 'utf8' });
+      return text.match(/<group[^>]*>/g).filter((g) => /\sid="text"/.test(g)).join('');
+    } catch { return ''; }
   }
 
   // ---------------------------------------------------------------- avvio
   let started = false;
   Module.preRun.push(() => {
+    FS.mkdirTree(CONFIG.slice(0, CONFIG.lastIndexOf('/')));
+    FS.writeFile(CONFIG, config);
+    ENV.FONTCONFIG_FILE = CONFIG;
     if (!zh) return;
     ENV.LANG = ENV.LC_ALL = 'zh_CN.UTF-8';
     Module.addRunDependency('zh_CN');
@@ -114,7 +162,17 @@
       .finally(() => Module.removeRunDependency('zh_CN'));
   });
   const { onRuntimeInitialized } = Module;
-  Module.onRuntimeInitialized = () => { started = true; onRuntimeInitialized?.(); };
+  Module.onRuntimeInitialized = () => {
+    started = true;
+    onRuntimeInitialized?.();
+    const timer = setInterval(() => {
+      if (!globalThis.gtkFirstWindowMs) return;
+      clearInterval(timer);
+      ready(textToolStyle());
+      setTimeout(opened, BACKGROUND);
+    }, 200);
+    background([...Object.values(FAMILIES).filter((f) => !f.chinese), ...(zh ? [serifSC] : [])]);
+  };
 
   globalThis.inkscapeLanguage = { zh, ready };
   gtkBroadwayPage.prepareText = ready;

@@ -44,6 +44,7 @@
     crashed: (product) => `${product} stopped working. Files you have saved are safe; the last automatic copy is under File › Open.`,
     restart: 'Start again',
     supported: 'Supported files',
+    noOtherFont: 'A font in this text could not be downloaded, so another one is shown in its place. Check your connection, then open the file or paste the text again.',
     noFont: 'The font for Chinese text could not be downloaded, so some characters appear as boxes. Check your connection, then open the file or type the text again.',
   }, zh: {
     fromDevice: '从此设备选择…',
@@ -71,6 +72,7 @@
     crashed: (product) => `${product} 已停止运行。已保存的文件不受影响，最近一次自动保存的副本可在“文件”›“打开”中找到。`,
     restart: '重新启动',
     supported: '支持的文件',
+    noOtherFont: '文本所用的一种字体下载失败，暂以其他字体显示。请检查网络，然后重新打开文件或重新粘贴文字。',
     noFont: '中文字体下载失败，部分文字会显示为方框。请检查网络，然后重新打开文件或重新输入文字。',
   } };
   const { zh, ready: prepareText } = inkscapeLanguage;
@@ -624,7 +626,7 @@
     chooseSave,
     closed: () => endScreen(TEXT.closed(PRODUCT.name)),
     crashed: () => endScreen(TEXT.crashed(PRODUCT.name)),
-    fontMissing: () => toast(TEXT.noFont),
+    fontMissing: (which) => toast(which === 'other' ? TEXT.noOtherFont : TEXT.noFont),
   };
 
   const hasChanges = () => { try { return !ended && inkscapePage.hasChanges?.(); } catch { return false; } };
