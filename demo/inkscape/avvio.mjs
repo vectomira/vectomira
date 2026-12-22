@@ -20,7 +20,7 @@ if (query.has('assistente')) { // prima di broadway.js: lato.js cambia window.in
   const lato = await import('../../site/statici/lato.js');
   $('titolo-assistente').textContent = testi.titolo;
   for (const [id, t] of [['apri-assistente', testi.apri], ['chiudi-assistente', testi.chiudi], ['bordo', testi.larghezza]]) { $(id).setAttribute('aria-label', t); $(id).title = t; }
-  globalThis.assistenteConfig = { servizio: '/assistente/v1/turno', estensioni: '/demo/estensioni-prova/', livello: query.get('livello') ?? undefined };
+  globalThis.assistenteConfig = { servizio: '/assistente/v1/turno', estensioni: '/demo/estensioni-prova/', consenso: false, livello: query.get('livello') ?? undefined };
   lato.configura({ modulo: new URL('../../assistente/pagina/monta.mjs', import.meta.url).href, lingua: document.documentElement.lang, testi });
   addEventListener('assistente-pronto', async ({ detail }) => {
     // il pannello ha appena ristretto la finestra: l'intera pagina torna in vista

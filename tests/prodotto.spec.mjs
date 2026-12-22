@@ -2,43 +2,49 @@
 // Richiede:  RILASCIO=1 bash demo/inkscape/build.sh
 //            node site/assembla.mjs --app demo/inkscape/dist                      -> site/dist, quello da pubblicare
 //            ASSISTENTE_PROVA=1 node site/assembla.mjs --app demo/inkscape/dist   -> site/dist-prova, con il pannello attivo
+// Altre cartelle: SITO_DIST e SITO_DIST_PROVA. Con l'assistente acceso (stato "disponibile") si prova anche la beta, dal sito al Worker in
+// workerd con un finto DeepSeek:
+//   node site/assembla.mjs --app demo/inkscape/dist --stato tests/sito-beta.json --dist work/sito-beta;  SITO_DIST=work/sito-beta
 // ASSISTENTE_VERO=1: solo cinque compiti con il modello vero, tramite la CLI claude (consuma l'abbonamento del proprietario).
 // ASSISTENTE_VERO=asciutto: gli stessi compiti con le risposte registrate, per controllare la prova prima di spendere.
 // Immagini, log e misure: prove/prodotto/.
 import { test, expect } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { avviaServer } from '../site/server-prova.mjs';
 import { avvia as avviaVerifica, protocollo } from '../assistente/servizio/avvia-locale.mjs';
 import { fornitoreRegistrato } from '../assistente/servizio/registrato.mjs';
+import { daRegistrazione, fintoDeepseek } from './assistente/finto-deepseek.mjs';
+import { configurazione, wranglerDev } from './assistente/wrangler-dev.mjs';
 import { COMPITI, lingua as linguaGiusta } from './assistente/compiti.mjs';
 import { COMPITI_INKSCAPE } from './assistente/compiti-inkscape.mjs';
 
 const qui = (f) => fileURLToPath(new URL(f, import.meta.url));
 const prove = qui('../prove/prodotto/');
 const VERO = !!process.env.ASSISTENTE_VERO;
-const manifesto = JSON.parse(readFileSync(qui('../site/dist/manifest.json'), 'utf8'));
+const DIST = resolve(qui('..'), process.env.SITO_DIST ?? 'site/dist'), DIST_PROVA = resolve(qui('..'), process.env.SITO_DIST_PROVA ?? 'site/dist-prova');
+const manifesto = JSON.parse(readFileSync(join(DIST, 'manifest.json'), 'utf8')), BETA = manifesto.stato.assistente === 'disponibile';
 const config = JSON.parse(readFileSync(qui('../site/config.json'), 'utf8'));
 const BARRA = 40; // barra a destra (site/statici/lato.js): con 1320 punti l'app ne ha 1280, come negli altri test
 const LINGUE = {
-  en: { percorso: '', html: 'en', file: 'File', estensioniX: 432, estensioni: 'Extensions', render: 'Render', nuovo: 'New document 1', dispositivo: 'Choose from this device…', salvato: 'saved on this device', assistente: 'Send', annulla: 'Undo these changes', compito: 'cerchi-rossi-en', qr: 'Barcode / QR Code' },
-  zh: { percorso: '/zh', html: 'zh-Hans', file: '文件', estensioniX: 517, estensioni: '扩展', render: '渲染', nuovo: '新建文档 1', dispositivo: '从此设备选择…', salvato: '已保存到此设备', assistente: '发送', annulla: '撤销这些修改', compito: 'cerchi-rossi-zh' },
+  en: { percorso: '', html: 'en', file: 'File', estensioniX: 432, estensioni: 'Extensions', render: 'Render', nuovo: 'New document 1', dispositivo: 'Choose from this device…', salvato: 'saved on this device', assistente: 'Send', accetta: 'I agree, turn on the assistant', limite: /Daily free limit reached\. Come back tomorrow/, annulla: 'Undo these changes', compito: 'cerchi-rossi-en', qr: 'Barcode / QR Code' },
+  zh: { percorso: '/zh', html: 'zh-Hans', file: '文件', estensioniX: 517, estensioni: '扩展', render: '渲染', nuovo: '新建文档 1', dispositivo: '从此设备选择…', salvato: '已保存到此设备', assistente: '发送', accetta: '我同意，启用助手', limite: /今天的免费次数已用完，请明天再来/, annulla: '撤销这些修改', compito: 'cerchi-rossi-zh' },
 };
-let srv, srvProva, attuale, esterne, richieste, guasti, registro;
+let srv, srvProva, attuale, ammessa, esterne, richieste, guasti, registro;
 
 test.use({ viewport: { width: 1280 + BARRA, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
 test.setTimeout(180_000);
 test.beforeAll(async () => {
   mkdirSync(prove, { recursive: true });
-  srv = await avviaServer({ port: 0 });
-  srvProva = await avviaServer({ port: 0, radice: qui('../site/dist-prova'), assistente: (r) => attuale(r) });
+  srv = await avviaServer({ port: 0, radice: DIST });
+  srvProva = await avviaServer({ port: 0, radice: DIST_PROVA, assistente: (r) => attuale(r) });
 });
 test.afterAll(() => { srv?.server.close(); srvProva?.server.close(); });
 test.beforeEach(async ({ context, page }) => {
-  esterne = []; richieste = []; guasti = []; registro = [];
+  ammessa = null; esterne = []; richieste = []; guasti = []; registro = [];
   srv.opzioni.velocita = 0;
-  context.on('request', (r) => { richieste.push(r.url()); if (!/^(blob|data):/.test(r.url()) && new URL(r.url()).hostname !== '127.0.0.1') esterne.push(r.url()); });
+  context.on('request', (r) => { richieste.push(r.url()); if (!/^(blob|data):/.test(r.url()) && new URL(r.url()).hostname !== '127.0.0.1' && r.url() !== ammessa) esterne.push(r.url()); });
   page.on('console', (m) => registro.push(m.text().replace(/\x1b\[[\d;]*m/g, '')));
   page.on('pageerror', (e) => { guasti.push(String(e.stack ?? e)); registro.push(`[eccezione] ${e.stack ?? e}`); });
   // Selettori di file finti con file veri nel filesystem privato dell'origine: vedi inkscape-uso.spec.mjs
@@ -277,7 +283,8 @@ if (!VERO) for (const [lang, L] of Object.entries(LINGUE)) test.describe(lang, (
     await apriFile(page, L, 'forme.svg', readFileSync(qui('./assistente/documenti/forme.svg'), 'utf8'));
     expect(richieste.filter((u) => u.includes('/assistant-files/')), 'il modulo aspetta l\'apertura del pannello').toEqual([]);
     await page.locator('#apri-assistente').click();
-    await expect(page.locator('#assistente textarea')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: L.accetta }).click({ timeout: 30_000 });
+    await expect(page.locator('#assistente textarea')).toBeVisible();
     await page.waitForTimeout(800);
     const cerchi = (svg) => page.evaluate((t) => [...new DOMParser().parseFromString(t, 'image/svg+xml').querySelectorAll('circle')].map((e) => (e.style.fill || e.getAttribute('fill'))), svg);
     const prima = await cerchi(await documento(page));
@@ -301,12 +308,14 @@ if (!VERO) for (const [lang, L] of Object.entries(LINGUE)) test.describe(lang, (
   });
 
   test(`${lang}: nel sito da pubblicare l'assistente non e' attivo, e le pagine lo dicono`, async ({ page }) => {
+    test.skip(BETA, 'l\'assistente e\' acceso');
     expect(manifesto.stato).toEqual({ editor: 'disponibile', estensioni: 'disponibile', assistente: 'in-arrivo' });
-    expect(manifesto.provaAssistente).toBeUndefined(); expect(existsSync(qui('../site/dist/assistant-files'))).toBe(false);
+    expect(manifesto.provaAssistente).toBeUndefined(); expect(existsSync(join(DIST, 'assistant-files'))).toBe(false);
     await page.goto(`${srv.url}${L.percorso}/app/`); await pronta(page);
     await page.locator('#apri-assistente').click();
     await expect(page.locator('#assistente')).toContainText(lang === 'en' ? 'isn’t available yet' : '尚未开放');
     await expect(page.locator('#assistente textarea')).toHaveCount(0);
+    expect(readFileSync(join(DIST, '_headers'), 'utf8')).toContain("connect-src 'self';");
     await foto(page, `pannello-non-attivo-${lang}`);
     expect(await page.evaluate(() => ENV.INKSCAPE_PRODUCT_SOURCE)).toBe(config.repository);
     for (const slug of ['', 'extensions/', 'assistant/', 'pricing/', 'faq/', 'browsers/', 'licenses/', 'privacy/']) {
@@ -314,6 +323,54 @@ if (!VERO) for (const [lang, L] of Object.entries(LINGUE)) test.describe(lang, (
       expect(await page.locator('body').innerText(), slug).not.toMatch(/GTK Demo|technical preview|预览版|\{\{|undefined/i);
     }
     await foto(page, `privacy-${lang}`);
+  });
+
+  test(`${lang}: beta accesa: consenso, richiesta al Worker vero, limite giornaliero, pagine`, async ({ page }) => {
+    test.skip(!BETA, 'l\'assistente e\' in arrivo');
+    ammessa = `${config.assistente.url}/assistente/v1/turno`;
+    expect(readFileSync(join(DIST, '_headers'), 'utf8')).toContain(`connect-src 'self' ${config.assistente.url};`);
+    const c = COMPITI.find((x) => x.id === L.compito), risposte = JSON.parse(readFileSync(qui(`./assistente/registrazioni/${c.id}.json`), 'utf8')).risposte;
+    const finto = await fintoDeepseek(risposte.map(daRegistrazione));
+    let w;
+    try {
+      w = await wranglerDev({ DEEPSEEK_API_KEY: 'sk-chiave-finta', DEEPSEEK_URL: finto.url, QUOTA_IP_GIORNO: String(risposte.length) });
+      // L'indirizzo e' quello vero e la CSP lo deve ammettere; solo il trasporto va al Worker locale, con l'origine del sito pubblicato
+      await page.route(ammessa, async (r) => {
+        const h = await r.request().allHeaders(), risposta = await r.fetch({ url: `${w.url}/assistente/v1/turno`, headers: { ...h, origin: configurazione().vars.ORIGINI.split(',')[0] } });
+        await r.fulfill({ response: risposta, headers: { ...risposta.headers(), 'access-control-allow-origin': srv.url } });
+      });
+      const inviate = () => richieste.filter((u) => u === ammessa).length;
+      await page.setViewportSize({ width: 1500, height: 860 });
+      await page.goto(`${srv.url}${L.percorso}/app/`); await pronta(page);
+      await apriFile(page, L, 'forme.svg', readFileSync(qui('./assistente/documenti/forme.svg'), 'utf8'));
+      expect(richieste.filter((u) => u.includes('/assistant-files/'))).toEqual([]);
+      await page.locator('#apri-assistente').click();
+      await expect(page.getByRole('button', { name: L.accetta })).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('#assistente textarea')).toBeHidden(); await expect(page.locator('#assistente .consenso')).toContainText('DeepSeek');
+      await expect(page.locator('#assistente .consenso a')).toHaveAttribute('href', `${L.percorso}/privacy/`);
+      await foto(page, `beta-consenso-${lang}`); expect(inviate(), 'niente parte prima del consenso').toBe(0);
+      await page.getByRole('button', { name: L.accetta }).click(); await page.waitForTimeout(800); expect(inviate()).toBe(0);
+      const cerchi = (svg) => page.evaluate((t) => [...new DOMParser().parseFromString(t, 'image/svg+xml').querySelectorAll('circle')].map((e) => (e.style.fill || e.getAttribute('fill'))), svg);
+      const prima = await cerchi(await documento(page));
+      const chiedi = async (t) => { await page.locator('#assistente textarea').fill(t); await page.getByRole('button', { name: L.assistente, exact: true }).click(); };
+      await chiedi(c.testo); await page.waitForFunction(() => assistente.turni.length && !assistente.occupato, null, { timeout: 60_000 });
+      expect(await page.evaluate(() => assistente.turni.at(-1).errore ?? null)).toBeNull();
+      const dopo = await cerchi(await documento(page)); expect(dopo).not.toEqual(prima); expect(new Set(dopo).size).toBe(1);
+      expect(inviate()).toBe(risposte.length); expect(finto.richieste.length).toBe(risposte.length);
+      await foto(page, `beta-fatto-${lang}`);
+      await chiedi('x'); await expect(page.locator('#assistente').getByText(L.limite)).toBeVisible(); expect(finto.richieste.length).toBe(risposte.length);
+      await foto(page, `beta-limite-${lang}`);
+      await page.reload(); await pronta(page); await page.locator('#apri-assistente').click();
+      await expect(page.locator('#assistente textarea'), 'consenso ricordato').toBeVisible({ timeout: 30_000 });
+    } finally { w?.chiudi(); finto.chiudi(); }
+    const pagine = {};
+    for (const slug of ['', 'extensions/', 'assistant/', 'pricing/', 'faq/', 'browsers/', 'licenses/', 'privacy/']) {
+      await page.goto(`${srv.url}${L.percorso}/${slug}`); pagine[slug] = await page.locator('main').innerText();
+      expect(await page.locator('body').innerText(), slug).not.toMatch(/\{\{|undefined|\bnull\b|not available yet|assistant isn’t|尚未开放|Anthropic|Claude|30 days|30 天/i);
+      if (['assistant/', 'pricing/', 'privacy/'].includes(slug)) await page.screenshot({ path: join(prove, `beta-${slug.replace('/', '')}-${lang}.png`), fullPage: true });
+    }
+    for (const slug of ['assistant/', 'pricing/']) expect(pagine[slug]).toMatch(lang === 'en' ? /free during the beta, with a daily limit; paid plans will come later/ : /测试期间(也)?免费，每天有次数限制；之后会推出付费方案/);
+    for (const parola of ['DeepSeek', 'Cloudflare', lang === 'en' ? 'China' : '中国', 'assistente-consenso']) expect(pagine['privacy/']).toContain(parola);
   });
 });
 
@@ -342,7 +399,7 @@ if (VERO) test.describe('modello vero nel sito', () => {
     await page.setViewportSize({ width: 1500, height: 860 });
     await page.goto(`${srvProva.url}${L.percorso}/app/`); await pronta(page);
     await apriFile(page, L, `${c.documento}.svg`, readFileSync(qui(`./assistente/documenti/${c.documento}.svg`), 'utf8'));
-    await page.locator('#apri-assistente').click(); await expect(page.locator('#assistente textarea')).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(800);
+    await page.locator('#apri-assistente').click(); await page.getByRole('button', { name: L.accetta }).click({ timeout: 30_000 }); await expect(page.locator('#assistente textarea')).toBeVisible(); await page.waitForTimeout(800);
     if (c.selezione) await page.evaluate((s) => motore.seleziona(s), c.selezione);
     const prima = await stato(false);
     await page.locator('#assistente textarea').fill(c.testo);

@@ -17,6 +17,9 @@
     "si": "Yes",
     "no": "No",
     "app": {
+      "titolo": "{nome} editor: draw and edit SVG in your browser",
+      "descrizione": "Open the {nome} editor in Chrome or Edge on a computer. Draw, open and save SVG files, with nothing to install and no account. Based on Inkscape.",
+      "presentazione": "{nome} is a free vector graphics editor for SVG files. It is based on Inkscape™ but is an independent project, not affiliated with or endorsed by the Inkscape Project. It runs in Chrome or Edge on a computer, and your drawings stay on your device.",
       "scarico": "Downloading the program",
       "avvio": "Starting the program",
       "avanzamento": "{fatti} of {totale} MB",
@@ -59,10 +62,10 @@
     "faq": "Questions",
     "stato:editor": "{{#editor=anteprima-tecnica}}Being ported, not ready to use{{/}}{{#editor=disponibile}}Available{{/}}",
     "stato:estensioni": "{{#estensioni=dimostrazione}}Run on a test page, not in the editor yet{{/}}{{#estensioni=disponibile}}Available in the editor{{/}}",
-    "stato:assistente": "{{#assistente=in-arrivo}}In development{{/}}{{#assistente=disponibile}}Available{{/}}",
+    "stato:assistente": "{{#assistente=in-arrivo}}In development{{/}}{{#assistente=disponibile}}Free beta, with a daily limit{{/}}",
     "piedeProgetto": "Project",
     "piedeProdotto": "Product",
-    "immagine": "A blue bird drawn as a vector path on a yellow grid, with its nodes and handles showing",
+    "immagine": "{{#editor=anteprima-tecnica}}A blue bird drawn as a vector path on a yellow grid, with its nodes and handles showing{{/}}{{#editor=disponibile}}The editor with a blue bird open on a yellow page, its colour shown in the Fill and Stroke panel{{/}}",
     "categorie": {
       "modify": "Modify path",
       "generate": "Generate from path",
@@ -116,7 +119,7 @@
         "Requests in plain language, carried out in your drawing",
         "Nothing is sent to a server unless you use it"
       ],
-      "stato": "{{#assistente=in-arrivo}}Not available yet. Plan names and prices will be announced.{{/}}{{#assistente=disponibile}}Available{{/}}",
+      "stato": "{{#assistente=in-arrivo}}Not available yet. It will open as a free beta; paid plans will come later.{{/}}{{#assistente=disponibile}}Free beta. Paid plans will come later.{{/}}",
       "statoEditor": "{{#editor=anteprima-tecnica}}In development. You can try a technical preview.{{/}}{{#editor=disponibile}}Available{{/}}",
       "comeFunziona": "How the assistant works"
     }
@@ -139,6 +142,9 @@
     "si": "是",
     "no": "否",
     "app": {
+      "titolo": "{nome} 编辑器：在浏览器中绘制和编辑 SVG",
+      "descrizione": "在电脑上用 Chrome 或 Edge 打开 {nome} 编辑器，绘制、打开和保存 SVG 文件，无需安装，无需账号。基于 Inkscape 开发。",
+      "presentazione": "{nome} 是一款免费的 SVG 矢量图形编辑器，基于 Inkscape™ 开发，但属于独立项目，与 Inkscape Project 没有隶属关系，也未获其认可或背书。它在电脑上的 Chrome 或 Edge 中运行，作品保留在你的设备上。",
       "scarico": "正在下载程序",
       "avvio": "正在启动程序",
       "avanzamento": "已下载 {fatti} / {totale} MB",
@@ -181,10 +187,10 @@
     "faq": "常见问题",
     "stato:editor": "{{#editor=anteprima-tecnica}}正在移植，尚不能使用{{/}}{{#editor=disponibile}}已可使用{{/}}",
     "stato:estensioni": "{{#estensioni=dimostrazione}}可在测试页面中运行，尚未接入编辑器{{/}}{{#estensioni=disponibile}}可在编辑器中使用{{/}}",
-    "stato:assistente": "{{#assistente=in-arrivo}}正在开发{{/}}{{#assistente=disponibile}}已可使用{{/}}",
+    "stato:assistente": "{{#assistente=in-arrivo}}正在开发{{/}}{{#assistente=disponibile}}免费测试版，每天有次数限制{{/}}",
     "piedeProgetto": "项目",
     "piedeProdotto": "产品",
-    "immagine": "黄色网格上的一只蓝色小鸟，由矢量路径画成，节点和控制柄清晰可见",
+    "immagine": "{{#editor=anteprima-tecnica}}黄色网格上的一只蓝色小鸟，由矢量路径画成，节点和控制柄清晰可见{{/}}{{#editor=disponibile}}编辑器界面：黄色画布上的一只蓝色小鸟，右侧填充与描边面板显示它的颜色{{/}}",
     "categorie": {
       "modify": "修改路径",
       "generate": "由路径生成",
@@ -238,7 +244,7 @@
         "用日常语言提出要求，直接在图稿中完成",
         "不使用助手，就不会向服务器发送任何内容"
       ],
-      "stato": "{{#assistente=in-arrivo}}尚未开放。方案名称和价格即将公布。{{/}}{{#assistente=disponibile}}已可使用{{/}}",
+      "stato": "{{#assistente=in-arrivo}}尚未开放。开放后先提供免费测试版，之后会推出付费方案。{{/}}{{#assistente=disponibile}}免费测试版。之后会推出付费方案。{{/}}",
       "statoEditor": "{{#editor=anteprima-tecnica}}正在开发，可先试用技术预览版。{{/}}{{#editor=disponibile}}已可使用{{/}}",
       "comeFunziona": "助手如何工作"
     }

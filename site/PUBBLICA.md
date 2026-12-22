@@ -73,7 +73,7 @@ Una voce diventa `disponibile` solo quando la cosa funziona davvero **nel sito a
 |---|---|
 | `editor` | Assemblare con `--app demo/inkscape/dist` |
 | `estensioni` | `editor` già `disponibile` e un'app con `"estensioni": true` in `config.json` |
-| `assistente` | `editor` già `disponibile`; in `config.json`: `assistente.servizio` (indirizzo del servizio pubblicato), `fornitore`, `conservazione`, `pagamento`, e almeno un piano con `nome` e `prezzo`, in inglese e cinese |
+| `assistente` | `editor` già `disponibile`; in `config.json`: `assistente.url` (origine https del servizio pubblicato), `fornitore`, `conservazione`, `pagamento`, e almeno un piano con `nome` e `prezzo`, in inglese e cinese |
 
 Se una combinazione farebbe dire il falso al sito, l'assemblaggio si ferma e dice perché.
 
@@ -85,13 +85,13 @@ Se una combinazione farebbe dire il falso al sito, l'assemblaggio si ferma e dic
 | Interfaccia cinese dalle pagine cinesi, testo cinese nei disegni | `faq` | `prodotto.spec.mjs`; il metodo di input solo con eventi simulati |
 | 138 estensioni su 161 nella pagina di prova, 127 su 131 nell'editor | `extensions` | `estensioni.spec.mjs`, `inkscape-estensioni.spec.mjs` |
 | Peso del programma, del cinese e di Python | `home`, `faq`, `extensions`, `browsers` | calcolati dall'assemblaggio |
-| Che cosa invia l'assistente; 30 giorni al livello più alto | `privacy`, `assistant` | `docs/assistente.md`. Prima di aprirlo: fornitore, durata agli altri livelli, dati di pagamento |
+| Che cosa invia l'assistente, a chi, consenso, limite giornaliero, niente IP conservati | `privacy`, `assistant`, `pricing` | `docs/assistente.md`; `assistente-beta.spec.mjs`, `prodotto.spec.mjs` |
 | Gli esempi di richieste | `assistant` | **Da provare tutti** prima di aprire l'assistente |
 | Nome e logo di Inkscape nella finestra del programma | `docs/nome-e-marchio.md` | **Da valutare a mano** |
 
 ### Il pannello dell'assistente
 
-`assistente.modulo` in `config.json` è già `pagina/monta.mjs`. Entra nel sito solo se lo stato è `disponibile`; altrimenti il pannello dice che l'assistente non è ancora disponibile. `assistente.servizio` è l'indirizzo delle richieste: se sta su un altro dominio, l'assemblaggio lo aggiunge da sé a `connect-src`. Il servizio si pubblica a parte: `docs/pubblicazione-cloudflare.md`, "Assistente".
+`assistente.modulo` in `config.json` è già `pagina/monta.mjs`. Entra nel sito solo se lo stato è `disponibile`; altrimenti il pannello dice che l'assistente non è ancora disponibile. `assistente.url` è l'origine del servizio: l'assemblaggio la aggiunge da sé a `connect-src`. Il servizio si pubblica prima, a parte: `docs/assistente.md`, "Pubblicare la beta".
 
 Per provarlo in locale (consuma l'abbonamento Claude di chi è autenticato nella CLI):
 
@@ -111,6 +111,11 @@ Si rifanno solo se cambia la fonte, poi si riassembla:
 | `node site/genera-estensioni.mjs` | cambia `prove/estensioni/tabella.md` o `prove/inkscape-estensioni/tabella.json` |
 | `node site/genera-esempi.mjs` | cambia l'uccello (`site/disegno.json`) o le estensioni |
 | `node site/genera-immagini.mjs` | cambiano uccello, icona o colori |
+| `node site/genera-schermate.mjs` | cambia l'aspetto dell'editor: fotografa quello in `site/dist` per le anteprime dei link |
+
+`site/date-pagine.json` lo aggiorna l'assemblaggio da sé: contiene le date `lastmod` della sitemap e va messo in git.
+
+Motori di ricerca: `docs/indicizzazione.md`.
 
 ## 7. Aggiornare e tornare indietro
 

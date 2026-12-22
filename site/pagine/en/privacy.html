@@ -5,21 +5,22 @@
 <p>The app runs inside your browser. What you type, draw or open in it stays on your device, extensions included. There is no account, and no server of ours that receives your work.</p>
 <h2>The assistant</h2>
 {{#assistente=in-arrivo}}<p>The assistant isn’t available yet, so today nothing is sent at all.</p>
-<p>When it opens, using it will send the following to our service, which passes it to the company that runs the AI model:</p>{{/}}{{#assistente=disponibile}}<p>Using the assistant sends the following to our service, which passes it to {{assistenteFornitore}}, the company that runs the AI model:</p>{{/}}
+<p>When it opens, using it will send the following to our service, which runs on {{ospite}} and will pass it to {{assistenteFornitore}}, the company in China that runs the AI model:</p>{{/}}{{#assistente=disponibile}}<p>Using the assistant sends the following to our service, which runs on {{ospite}} and passes it to {{assistenteFornitore}}, the company in China that runs the AI model and generates the answer:</p>{{/}}
 <ul>
   <li>what you write, and the conversation so far;</li>
   <li>a summary of the document: page size, how many objects of each kind, and what is selected;</li>
   <li>details of the objects the model looks up, such as their names, positions, colours and text;</li>
   <li>a picture of the drawing, or of part of it, when the model needs to see it.</li>
 </ul>
-<p>The file itself isn’t sent. The details and pictures can still show everything that’s in it, so don’t use the assistant on a drawing you must keep confidential.</p>
-<p>Nothing is sent before you make a request. If you never use the assistant, your document never leaves your device.</p>
-{{#assistente=in-arrivo}}<p>The assistant will offer several levels. The most capable one uses a model whose provider keeps requests and answers for 30 days. Before the assistant opens, this page will name that company, say how long it keeps data at the other levels, and list what we need for payment.</p>{{/}}{{#assistente=disponibile}}<p>At the most capable level, the provider keeps requests and answers for 30 days. {{assistenteConservazione}} {{assistentePagamento}}</p>{{/}}
+<p>The file itself isn’t sent. The details and pictures can still show everything that’s in it, so don’t use the assistant for confidential or personal content.</p>
+<p>The assistant asks for your agreement before its first use, and nothing is sent before you make a request. If you never use the assistant, your document never leaves your device.</p>
+<p>We don’t keep your conversations: our service passes them on and stores nothing of them. {{assistenteFornitore}} handles the data in China under its own terms: see its <a href="https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html">privacy policy</a> and its <a href="https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html">terms for services like ours</a>. {{assistenteConservazione}}</p>
+<p>To apply the daily limit, our service counts requests per network. It doesn’t store your IP address, only a code computed from it with a random value that changes every day. The counts, the codes and that value are deleted when the day ends (midnight UTC). {{assistentePagamento}}</p>
 <h2>Cookies and tracking</h2>
 <p>This site sets no cookies and uses no analytics, no advertising and no files from other companies’ sites. If we ever add visitor statistics, this page will say so first.</p>
 <h2>What stays in your browser</h2>
 {{#editor=disponibile}}<p>Drawings you save in the editor, its preferences and its automatic copies of unfinished work are kept in this browser’s own storage (IndexedDB), on your device. We can’t see them. The editor’s Open window lists them, and you can remove the drawings there.</p>
-{{/}}<p>If you pick a language, or dismiss the language suggestion, the choice is saved in this browser’s local storage under the name <code>lingua</code>. The browser also keeps downloaded files in its cache. Deleting this site’s data in your browser’s settings removes all of it{{#editor=disponibile}}, including drawings you haven’t also saved to a file{{/}}.</p>
+{{/}}<p>If you pick a language, or dismiss the language suggestion, the choice is saved in this browser’s local storage under the name <code>lingua</code>. If you agree to use the assistant, that is saved there too, as <code>assistente-consenso</code>. The browser also keeps downloaded files in its cache. Deleting this site’s data in your browser’s settings removes all of it{{#editor=disponibile}}, including drawings you haven’t also saved to a file{{/}}.</p>
 <h2>The hosting company</h2>
 <p>The site is served by {{ospite}}. Like any web host, it sees the IP address and browser details of each request, because it needs them to deliver the pages and to block attacks. See <a href="https://www.cloudflare.com/privacypolicy/">{{ospite}}’s privacy policy</a>.</p>
 <h2>Questions</h2>

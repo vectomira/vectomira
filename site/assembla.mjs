@@ -8,6 +8,8 @@
 //   Pyodide e le estensioni (demo/estensioni-prova/prepara.sh, PYO_DIR)
 // ASSISTENTE_PROVA=1: attiva il pannello dell'assistente anche se non e' "disponibile". Solo per le prove in locale: scrive in
 //   site/dist-prova, che wrangler.jsonc non pubblica. node site/server-prova.mjs --assistente lo serve con il servizio.
+// config.json, "indexnow": chiave (pubblica) del file CHIAVE.txt per site/indicizza.mjs; "verifiche": { nome: codice } diventa <meta> nelle home,
+//   per i motori che verificano il sito cosi' (docs/indicizzazione.md)
 // --stato: chi e' disponibile oggi. Predefinito site/stato-prodotto.json: cambiarlo e' il lancio.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
@@ -51,6 +53,9 @@ const secondoStato = (testo) => testo.replace(/\{\{#([\w-]+)=([\w-]+)\}\}([\s\S]
   return stato[parte] === valore ? dentro : '';
 });
 const testi = JSON.parse(secondoStato(leggi('testi.json')));
+// dominioAttivo: false finche' il dominio non e' nell'account Cloudflare; il sito sta allora su *.workers.dev e non va indicizzato
+const provvisorio = config.dominio === 'example.com' || config.dominioAttivo === false;
+if (!/^[\w-]{8,128}$/.test(config.indexnow ?? '') || config.indexnow.includes('_')) throw new Error('config.json, "indexnow": servono da 8 a 128 lettere, cifre o trattini');
 
 const fileApp = readdirSync(cartellaApp);
 const wasm = fileApp.filter((f) => f.endsWith('.wasm'));
@@ -78,6 +83,7 @@ const bugie = [
   disponibile('estensioni') && !app.estensioni && `estensioni "disponibile", ma "${nomeApp}" non le ha (config.json, "app", voce "estensioni")`,
   disponibile('assistente') && !assistente.modulo && 'assistente "disponibile" senza config.json "assistente.modulo"',
   disponibile('assistente') && !(assistente.fornitore && tradotto(assistente.conservazione) && tradotto(assistente.pagamento)) && 'assistente "disponibile", ma in config.json mancano fornitore, conservazione o pagamento: la pagina privacy promette di dirli prima',
+  disponibile('assistente') && !/^https:\/\/[^/]+$/.test(assistente.url ?? '') && 'assistente "disponibile" senza config.json "assistente.url", l\'origine https del servizio pubblicato',
   disponibile('assistente') && !config.piani.some((p) => tradotto(p.nome) && tradotto(p.prezzo)) && 'assistente "disponibile" senza un piano con nome e prezzo in config.json',
 ].filter(Boolean);
 if (bugie.length) throw new Error(`il sito direbbe cose non vere:\n  - ${bugie.join('\n  - ')}`);
@@ -157,8 +163,8 @@ if (assistente.modulo && (PROVA || disponibile('assistente'))) {
   modulo = cartellaConHash('assistant-files', Object.fromEntries(elenco.map((f) => [f, readFileSync(join(base, f))]))) + assistente.modulo;
   if (!existsSync(join(DIST, modulo))) throw new Error(`assistente.modulo: ${assistente.modulo} non e' tra le cartelle incluse`);
 }
-// Il servizio puo' stare su un'altra origine: solo allora la CSP la ammette
-const servizio = modulo ? assistente.servizio ?? '/assistente/v1/turno' : null;
+// Il servizio sta su un'altra origine (assistente.url), che la CSP deve ammettere; nelle prove in locale risponde server-prova.mjs, sulla stessa
+const servizio = modulo ? new URL(assistente.servizio ?? '/assistente/v1/turno', PROVA ? 'http://prova' : assistente.url).href.replace(/^http:\/\/prova/, '') : null;
 const origineServizio = servizio && /^https:/.test(servizio) ? ` ${new URL(servizio).origin}` : '';
 
 // Uscite vere delle estensioni sull'uccello: genera-esempi.mjs
@@ -166,7 +172,9 @@ const ESEMPI = ['flatten', 'fractalize', 'voronoi', 'long-shadow', 'pattern', 'n
 
 // 2. File statici del sito. L'ordine conta: chi e' importato viene prima di chi importa.
 const statici = {};
-for (const nome of ['segno.svg', 'icona-180.png', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png', 'anteprima.png', 'stile.css', 'app.css', 'scarica.js', 'lato.js', 'curva.js', 'app.js', 'sito.js',
+const lingueSchermate = Object.keys(config.lingue).map((c) => `schermata-${c}.png`); // genera-schermate.mjs
+const immagine = (codice) => statici[app.editor ? `schermata-${codice}.png` : 'anteprima.png'];
+for (const nome of ['segno.svg', 'icona-180.png', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png', ...(app.editor ? lingueSchermate : ['anteprima.png']), 'stile.css', 'app.css', 'scarica.js', 'lato.js', 'curva.js', 'app.js', 'sito.js',
   ...ESEMPI.map((e) => `esempi/${e}.svg`)]) {
   if (nome.endsWith('.png')) { statici[nome] = conHash('assets', nome, readFileSync(join(SITO, 'statici', nome))); continue; }
   const testo = leggi('statici', nome).replace(/'\.\/([\w-]+\.js)'/g, (_, f) => {
@@ -220,13 +228,29 @@ const tabellaComponenti = (gruppi, t) => componenti.filter((c) => gruppi.include
   if (!existsSync(join(SITO, 'licenze', `${c.testo}.txt`))) throw new Error(`manca site/licenze/${c.testo}.txt (${c.nome})`);
   return `<tr><th scope="row"><a href="${html(c.url)}">${html(c.nome)}</a></th><td>${html(c.versione)}</td><td><a href="/licenses/${c.testo}.txt">${html(c.licenza)}</a></td><td>${html(c.patch ? t.si : t.no)}</td></tr>`;
 }).join('\n');
-// Niente "offers": i prezzi dell'assistente non ci sono ancora e quello dell'editor e' isAccessibleForFree
+// L'offerta riguarda l'editor, gratuito; non l'assistente. Niente valutazioni ne' recensioni: non ne abbiamo
+const SITO_WEB = `https://${config.dominio}`;
 const datiStrutturati = (codice, lingua, descrizione) => `<script type="application/ld+json">${jsonInHtml({
-  '@context': 'https://schema.org', '@type': ['SoftwareApplication', 'WebApplication'], name: config.nome, description: descrizione,
-  url: `https://${config.dominio}${lingua.percorso}/`, image: `https://${config.dominio}${statici['anteprima.png']}`, inLanguage: lingua.hreflang,
-  applicationCategory: 'DesignApplication', operatingSystem: 'Windows, macOS, Linux, ChromeOS', browserRequirements: 'WebAssembly JSPI (Chrome or Edge 137+)',
-  isAccessibleForFree: true, license: 'https://www.gnu.org/licenses/gpl-3.0.html', creativeWorkStatus: disponibile('editor') ? 'Published' : 'Technical preview',
+  '@context': 'https://schema.org', '@graph': [
+    { '@type': 'Organization', '@id': `${SITO_WEB}/#organization`, name: config.nome, url: `${SITO_WEB}/`, logo: `${SITO_WEB}${statici['icona-512.png']}`, sameAs: [config.repository] },
+    { '@type': 'WebSite', '@id': `${SITO_WEB}/#website`, name: config.nome, url: `${SITO_WEB}/`, inLanguage: lingue.map(([, l]) => l.hreflang), publisher: { '@id': `${SITO_WEB}/#organization` } },
+    { '@type': ['SoftwareApplication', 'WebApplication'], '@id': `${SITO_WEB}/#software`, name: config.nome, description: descrizione,
+      url: `${SITO_WEB}${lingua.percorso}/`, image: `${SITO_WEB}${immagine(codice)}`, inLanguage: lingua.hreflang,
+      applicationCategory: 'DesignApplication', operatingSystem: 'Web browser', browserRequirements: 'WebAssembly JSPI (Chrome or Edge 137+)',
+      isAccessibleForFree: true, offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+      license: 'https://www.gnu.org/licenses/gpl-3.0.html', creativeWorkStatus: disponibile('editor') ? 'Published' : 'Technical preview', publisher: { '@id': `${SITO_WEB}/#organization` } },
+  ],
 })}</script>\n`;
+
+// lastmod: il giorno in cui e' cambiato il contenuto di una pagina (titolo, descrizione, corpo), non quello dell'assemblaggio.
+// Le impronte stanno in date-pagine.json, aggiornato solo quando si scrive site/dist; va in git
+const FILE_DATE = join(SITO, 'date-pagine.json');
+const datePrima = existsSync(FILE_DATE) ? JSON.parse(readFileSync(FILE_DATE, 'utf8')) : {};
+const date = {};
+const segnaData = (percorso, ...contenuto) => {
+  const impronta = sha256(contenuto.join('\n').replace(/\r\n/g, '\n').replace(/\.[0-9a-f]{16}\./g, '.')).slice(0, 16);
+  date[percorso] = datePrima[percorso]?.impronta === impronta ? datePrima[percorso] : { impronta, data: new Date().toISOString().slice(0, 10) };
+};
 
 for (const [codice, lingua] of lingue) {
   const [altraCodice, altra] = lingue.find(([c]) => c !== codice);
@@ -242,7 +266,7 @@ for (const [codice, lingua] of lingue) {
     provvisorio: config.nomeProvvisorio ? `<small>${html(t.provvisorio)}</small>` : '',
     componenti: tabellaComponenti(app.gruppi, t), componentiPython: tabellaComponenti(['estensioni'], t),
     ...pezziEstensioni(t), piani: pezziPiani(t, codice, lingua.percorso), icone: icone(codice),
-    ogLocale: lingua.locale, ogLocaleAltra: altra.locale,
+    ogLocale: lingua.locale, ogLocaleAltra: altra.locale, immagine: immagine(codice),
     assistenteFornitore: assistente.fornitore ?? '', assistenteConservazione: assistente.conservazione?.[codice] ?? '', assistentePagamento: assistente.pagamento?.[codice] ?? '',
     // Formula ammessa dalla politica del marchio: docs/nome-e-marchio.md
     avviso: html(t.piede.replace('{nome}', config.nome)).replace('{inkscape}', '<a href="https://inkscape.org/">Inkscape</a>™'),
@@ -256,21 +280,26 @@ for (const [codice, lingua] of lingue) {
     const [, testata, corpo] = sorgente.match(/^<!--(\{.*\})-->\r?\n([\s\S]*)$/);
     const meta = JSON.parse(testata);
     const qui = Object.fromEntries(Object.keys(PAGINE).map((k) => [`qui:${k}`, k === pagina ? ' aria-current="page"' : '']));
-    const descrizione = riempi(meta.descrizione, comuni, true);
+    const titolo = riempi(meta.titolo, comuni, true), descrizione = riempi(meta.descrizione, comuni, true), contenuto = riempi(corpo, comuni);
+    segnaData(`${lingua.percorso}/${slug}`, titolo, descrizione, contenuto);
     scrivi(`${lingua.percorso.slice(1)}/${slug}index.html`.replace(/^\//, ''), riempi(leggi('pagine/base.html'), {
       ...comuni, ...qui, pagina, slug,
-      titolo: riempi(meta.titolo, comuni, true), descrizione,
-      strutturati: pagina === 'home' ? datiStrutturati(codice, lingua, descrizione) : '',
-      alternate: alternate(slug), corpo: riempi(corpo, comuni),
+      titolo, descrizione,
+      strutturati: pagina === 'home' ? Object.entries(config.verifiche ?? {}).map(([k, v]) => `<meta name="${html(k)}" content="${html(v)}">\n`).join('') + datiStrutturati(codice, lingua, descrizione) : '',
+      alternate: alternate(slug), corpo: contenuto,
       lingue: lingue.map(([c, l]) => `<a href="${l.percorso}/${slug}" lang="${l.hreflang}" hreflang="${l.hreflang}" data-lingua="${c}"${c === codice ? ' aria-current="true"' : ''}>${html(l.nome)}</a>`).join(''),
     }));
   }
 
-  const ta = Object.fromEntries(Object.entries(t.app).map(([k, v]) => [k, v.replace('{app}', app.descrizione[codice]).replace('{contatto}', config.contatto)]));
+  const ta = Object.fromEntries(Object.entries(t.app).map(([k, v]) => [k, v.replace('{app}', app.descrizione[codice]).replace('{contatto}', config.contatto).replaceAll('{nome}', config.nome)]));
+  const titoloApp = app.editor ? ta.titolo : `${app.titolo[codice]} – ${config.nome}`, descrizioneApp = app.editor ? ta.descrizione : `${config.nome}: ${app.descrizione[codice]}`;
+  if (app.editor) segnaData(`${lingua.percorso}/app/`, titoloApp, descrizioneApp, ta.presentazione);
   scrivi(`${lingua.percorso.slice(1)}/app/index.html`.replace(/^\//, ''), riempi(leggi('pagine/app.html'), {
-    ...comuni, ...prefissa('ta:', ta), titoloApp: app.titolo[codice], nota: ta.nota, alternate: alternate('app/'),
+    ...comuni, ...prefissa('ta:', ta), nota: ta.nota,
+    // Solo l'editor va indicizzato: le altre app sono prove
+    titolo: titoloApp, descrizione: descrizioneApp, robots: app.editor ? '' : '<meta name="robots" content="noindex">\n', presentazione: app.editor ? `<p class="nota">${html(ta.presentazione)}</p>` : '', alternate: alternate('app/'),
     dati: jsonInHtml({ testi: ta, file, attesi: attesiIn(codice), script, browsers: `${lingua.percorso}/browsers/`,
-      env: { ...app.env, ...(app.editor ? { INKSCAPE_PRODUCT_NAME: config.nome, INKSCAPE_PRODUCT_SOURCE: config.repository } : {}) }, modulo, servizio, estensioni: cartellaEstensioni }),
+      env: { ...app.env, ...(app.editor ? { INKSCAPE_PRODUCT_NAME: config.nome, INKSCAPE_PRODUCT_SOURCE: config.repository } : {}) }, modulo, servizio, estensioni: cartellaEstensioni, privacy: `${lingua.percorso}/privacy/` }),
   }));
   const icona = (nome, lato, scopo) => ({ src: statici[nome], sizes: `${lato}x${lato}`, type: 'image/png', purpose: scopo });
   scrivi(`${lingua.percorso.slice(1)}/site.webmanifest`.replace(/^\//, ''), JSON.stringify({
@@ -279,11 +308,11 @@ for (const [codice, lingua] of lingue) {
     icons: [icona('icona-192.png', 192, 'any'), icona('icona-512.png', 512, 'any'), icona('icona-maschera-512.png', 512, 'maskable')],
   }, null, 1));
 }
-// La pagina dell'app non entra nella mappa: e' "noindex"
-const indirizzi = Object.values(PAGINE).flatMap((slug) => lingue.map(([, l]) => [slug, l]));
+if (DIST === join(SITO, 'dist')) writeFileSync(FILE_DATE, `${JSON.stringify(date, null, 1)}\n`);
+const indirizzi = [...Object.values(PAGINE), ...(app.editor ? ['app/'] : [])].flatMap((slug) => lingue.map(([, l]) => [slug, l]));
 scrivi('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-${indirizzi.map(([slug, l]) => `<url><loc>https://${html(config.dominio)}${l.percorso}/${slug}</loc>${[...lingue.map(([, x]) => [x.hreflang, x.percorso]), ['x-default', '']]
+${indirizzi.map(([slug, l]) => `<url><loc>https://${html(config.dominio)}${l.percorso}/${slug}</loc><lastmod>${date[`${l.percorso}/${slug}`].data}</lastmod>${[...lingue.map(([, x]) => [x.hreflang, x.percorso]), ['x-default', '']]
     .map(([h, p]) => `<xhtml:link rel="alternate" hreflang="${h}" href="https://${html(config.dominio)}${p}/${slug}"/>`).join('')}</url>`).join('\n')}
 </urlset>
 `);
@@ -292,6 +321,7 @@ Allow: /
 
 Sitemap: https://${config.dominio}/sitemap.xml
 `);
+scrivi(`${config.indexnow}.txt`, config.indexnow); // IndexNow: site/indicizza.mjs
 scrivi('404.html', `<!doctype html>
 <html lang="en">
 <meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
@@ -307,7 +337,7 @@ ${riempi(leggi('pagine/404.html'), { uccello: UCCELLO })}</main></body>
 scrivi('_headers', `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'${origineServizio}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+${provvisorio ? '  X-Robots-Tag: noindex\n' : ''}  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'${origineServizio}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 ${config.isolamento ? '  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: require-corp\n' : ''}
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
@@ -328,8 +358,6 @@ ${config.isolamento ? '  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin
 `);
 
 // 5. Configurazione di Wrangler, generata per avere nome e dominio in un posto solo
-// dominioAttivo: false finche' il dominio non e' nell'account Cloudflare; il sito sta allora su *.workers.dev
-const provvisorio = config.dominio === 'example.com' || config.dominioAttivo === false;
 if (DIST === join(SITO, 'dist')) writeFileSync(join(SITO, 'wrangler.jsonc'), `// Generato da assembla.mjs: modificare config.json, non questo file.
 ${JSON.stringify({
     $schema: 'https://unpkg.com/wrangler/config-schema.json',

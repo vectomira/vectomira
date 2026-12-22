@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { avviaServer } from '../site/server-prova.mjs';
 import { dividi } from '../site/dividi.mjs';
 import { scarica } from '../site/statici/scarica.js';
@@ -404,7 +404,7 @@ const conAppFinta = (editor) => (c) => {
 };
 const conAssistente = (c) => {
   conAppFinta(true)(c);
-  c.assistente = { cartella: 'tests/fissa-assente', includi: [], modulo: null, fornitore: 'PROVA-FORNITORE', conservazione: { en: 'PROVA-TEMPI.', zh: 'PROVA-TEMPI。' }, pagamento: { en: 'PROVA-PAGAMENTO.', zh: 'PROVA-PAGAMENTO。' } };
+  c.assistente = { cartella: 'tests/fissa-assente', includi: [], modulo: null, url: 'https://assistente.example', fornitore: 'PROVA-FORNITORE', conservazione: { en: 'PROVA-TEMPI.', zh: 'PROVA-TEMPI。' }, pagamento: { en: 'PROVA-PAGAMENTO.', zh: 'PROVA-PAGAMENTO。' } };
   c.piani = [{ nome: { en: 'PROVA-PIANO', zh: 'PROVA-PIANO' }, prezzo: { en: 'PROVA-PREZZO', zh: 'PROVA-PREZZO' }, note: { en: null, zh: null } }];
 };
 const ANTEPRIMA = JSON.parse(readFileSync(join(radice, 'tests/sito-anteprima.json'), 'utf8'));
@@ -423,10 +423,12 @@ test('stato del prodotto: cambiando stato-prodotto.json cambiano testi, bottoni 
     const configura = (c) => { conAssistente(c); Object.assign(c.assistente, { cartella: relativo(modulo), includi: ['pagina'], modulo: 'pagina/pannello.mjs' }); };
     const lancio = assembla(cartella, { stato: TUTTO, app, configura });
     expect(lancio.esito, lancio.testo).toBe(0);
+    const csp = (dist) => readFileSync(join(dist, '_headers'), 'utf8').match(/connect-src ([^;]*);/)[1];
+    expect(csp(lancio.dist)).toBe("'self' https://assistente.example");
     const nuovo = await avviaServer({ port: 0, radice: lancio.dist });
     mkdirSync(join(cartella, 'prima'));
     const anteprima = assembla(join(cartella, 'prima'), { stato: ANTEPRIMA });
-    expect(anteprima.esito, anteprima.testo).toBe(0);
+    expect(anteprima.esito, anteprima.testo).toBe(0); expect(csp(anteprima.dist)).toBe("'self'");
     const vecchio = await avviaServer({ port: 0, radice: anteprima.dist });
     nostre.push(nuovo.url, vecchio.url);
     try {
@@ -458,7 +460,7 @@ test('stato del prodotto: cambiando stato-prodotto.json cambiano testi, bottoni 
       [{ stato: TUTTO }, /non e' l'editor/],
       [{ stato: { ...TUTTO, assistente: 'in-arrivo' }, app, configura: conAppFinta(false) }, /non e' l'editor/],
       [{ stato: { editor: 'anteprima-tecnica', estensioni: 'disponibile', assistente: 'in-arrivo' } }, /senza l'editor/],
-      [{ stato: TUTTO, app, configura: conAppFinta(true) }, /mancano fornitore[\s\S]*nome e prezzo/],
+      [{ stato: TUTTO, app, configura: (c) => { conAppFinta(true)(c); c.assistente.fornitore = c.assistente.url = c.piani[0].prezzo.zh = null; } }, /mancano fornitore[\s\S]*assistente\.url[\s\S]*nome e prezzo/],
       [{ stato: { ...TUTTO, assistente: 'in-arrivo' }, app, configura: (c) => { conAppFinta(true)(c); c.app['app-finta'].estensioni = false; } }, /non le ha/],
       [{ stato: { ...TUTTO, editor: 'quasi' } }, /ammessi: anteprima-tecnica, disponibile/],
     ];
@@ -511,16 +513,32 @@ test('motori di ricerca: sitemap, robots, hreflang, Open Graph, dati strutturati
   const sito = `https://${config.dominio}`;
   const mappa = await (await request.get(`${srv.url}/sitemap.xml`)).text();
   const voci = [...mappa.matchAll(/<url><loc>(.*?)<\/loc>(.*?)<\/url>/g)].map(([, loc, resto]) => [loc, [...resto.matchAll(/hreflang="(.*?)" href="(.*?)"/g)].map(([, h, u]) => [h, u])]);
-  expect(voci.length).toBe(PAGINE.length * 2);
+  // Anche l'editor, se e' l'app assemblata, e' nella mappa
+  const editor = config.app[manifesto.app].editor;
+  expect(voci.length).toBe((PAGINE.length + (editor ? 1 : 0)) * 2);
+  expect(await page.evaluate((x) => new DOMParser().parseFromString(x, 'application/xml').querySelector('parsererror')?.textContent ?? 'ben formato', mappa)).toBe('ben formato');
+  const giorni = [...mappa.matchAll(/<lastmod>(\d{4}-\d\d-\d\d)<\/lastmod>/g)].map(([, g]) => g);
+  expect(giorni.length).toBe(voci.length);
+  for (const g of giorni) expect(Date.parse(g)).toBeLessThanOrEqual(Date.now());
   expect(await (await request.get(`${srv.url}/robots.txt`)).text()).toContain(`Sitemap: ${sito}/sitemap.xml`);
   const titoli = new Set(), descrizioni = new Set();
+  // Reciproci: ogni pagina citata come alternativa e' nella mappa e cita le stesse
+  const perIndirizzo = new Map(voci);
+  for (const [loc, alternate] of voci) for (const [, u] of alternate) { expect(perIndirizzo.get(u), `${loc} -> ${u}`).toEqual(alternate); expect(alternate.map(([, x]) => x)).toContain(loc); }
   for (const [loc, alternate] of voci) {
+    if (loc.endsWith('/app/')) await page.route(/\/assets\/app\..*\.js$/, (x) => x.fulfill({ contentType: 'text/javascript', body: '' })); // non serve avviare l'editor
     const r = await page.goto(loc.replace(sito, srv.url));
     expect(r.status(), loc).toBe(200);
+    expect(await page.locator('html').getAttribute('lang')).toBe(loc.startsWith(`${sito}/zh/`) ? 'zh-Hans' : 'en');
+    await expect(page.locator('meta[name=robots]')).toHaveCount(0);
     expect(await page.locator('link[rel=canonical]').getAttribute('href')).toBe(loc);
     expect(await page.locator('link[rel=alternate]').evaluateAll((l) => l.map((e) => [e.hreflang, e.href]))).toEqual(alternate);
     const meta = (n) => page.locator(`meta[property="og:${n}"]`).getAttribute('content');
     titoli.add(await page.title()); descrizioni.add(await page.locator('meta[name=description]').getAttribute('content'));
+    const larga = (await page.title()).replace(/[\u3000-\u9fff\uff00-\uffef]/g, 'xx').length, desc = (await page.locator('meta[name=description]').getAttribute('content')).replace(/[\u3000-\u9fff\uff00-\uffef]/g, 'xx').length;
+    expect(larga, `titolo di ${loc}`).toBeLessThanOrEqual(65);
+    expect(desc, `descrizione di ${loc}`).toBeGreaterThanOrEqual(50); expect(desc, `descrizione di ${loc}`).toBeLessThanOrEqual(170);
+    expect(await page.title()).not.toContain('Inkscape');
     expect(await meta('title')).toBe(await page.title());
     expect(await meta('url')).toBe(loc);
     const immagine = await request.get((await meta('image')).replace(sito, srv.url));
@@ -532,15 +550,59 @@ test('motori di ricerca: sitemap, robots, hreflang, Open Graph, dati strutturati
   for (const { percorso, hreflang } of Object.values(config.lingue)) {
     await page.goto(`${srv.url}${percorso}/`);
     const dati = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
-    expect(dati['@type']).toContain('SoftwareApplication');
-    expect(JSON.stringify(dati)).not.toMatch(/"(offers|price\w*|aggregateRating|review)"/i);
+    expect(dati['@graph'].map((x) => [x['@type']].flat()[0])).toEqual(['Organization', 'WebSite', 'SoftwareApplication']);
+    expect(dati['@graph'][2]).toMatchObject({ applicationCategory: 'DesignApplication', operatingSystem: 'Web browser', offers: { price: 0 }, license: expect.stringContaining('gpl-3.0') });
+    expect(JSON.stringify(dati)).not.toMatch(/"(aggregateRating|review)"/i);
     const r = await request.get(new URL(await page.locator('link[rel=manifest]').getAttribute('href'), srv.url).href);
     const manifest = await r.json();
     expect(manifest).toMatchObject({ lang: hreflang, start_url: `${percorso}/app/` });
     for (const i of manifest.icons) expect((await (await request.get(srv.url + i.src)).body()).readUInt32BE(16)).toBe(Number(i.sizes.split('x')[0]));
   }
-  await page.goto(`${srv.url}/app/`);
-  await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex');
+  expect((await (await request.get(`${srv.url}/${config.indexnow}.txt`)).text())).toBe(config.indexnow);
+  if (editor) for (const { percorso } of Object.values(config.lingue)) expect(await (await request.get(`${srv.url}${percorso}/app/`)).text(), 'testo utile senza JavaScript').toMatch(/<p class="nota">Vectomira .*SVG.*<\/p>/);
+});
+
+test('indicizzazione: noindex finche\' il dominio non e\' attivo, poi no; IndexNow parte solo allora e una volta sola', async ({ request }) => {
+  test.skip(!srv.opzioni, 'solo con il server di prova');
+  const cartella = mkdtempSync(join(tmpdir(), 'sito-indici-'));
+  try {
+    const { app } = appFinta(cartella);
+    for (const attivo of [false, true]) {
+      const { esito, testo, dist } = assembla(cartella, { stato: { ...TUTTO, assistente: 'in-arrivo' }, app, configura: (c) => { conAppFinta(true)(c); c.dominioAttivo = attivo; c.verifiche = { 'prova-verifica': 'abc' }; } });
+      expect(esito, testo).toBe(0);
+      const s = await avviaServer({ port: 0, radice: dist });
+      try {
+        for (const u of ['/', '/zh/', '/app/', '/zh/app/', '/faq/', '/sitemap.xml', '/licenses/gpl-3.txt']) {
+          const r = await request.get(s.url + u);
+          expect(r.status(), u).toBe(200);
+          expect(r.headers()['x-robots-tag'], `${u}, dominioAttivo ${attivo}`).toBe(attivo ? undefined : 'noindex');
+          if (u.endsWith('/')) {
+            const pagina = await r.text();
+            expect(pagina).toContain(`<link rel="canonical" href="https://${config.dominio}${u}">`);
+            expect(pagina).not.toContain('name="robots"');
+            expect(pagina.includes('<meta name="prova-verifica" content="abc">')).toBe(['/', '/zh/'].includes(u));
+          }
+        }
+        // I crawler devono poter leggere il noindex: robots.txt non blocca mai
+        expect(await (await request.get(`${s.url}/robots.txt`)).text()).toBe(`User-agent: *\nAllow: /\n\nSitemap: https://${config.dominio}/sitemap.xml\n`);
+      } finally { s.server.close(); }
+      // Rete finta: annota ogni richiesta e risponde come il sito in linea o come IndexNow
+      const finta = join(cartella, 'rete.mjs');
+      writeFileSync(finta, `globalThis.fetch = async (u, o) => { console.log('RETE ' + (o?.method ?? 'GET') + ' ' + u); return new Response(String(u).endsWith('.txt') ? '${config.indexnow}' : '', { status: 200 }); };`);
+      const indicizza = (...altro) => { const r = spawnSync(process.execPath, ['--import', pathToFileURL(finta).href, join(radice, 'site/indicizza.mjs'), '--dist', dist, '--config', join(cartella, 'config.json'), ...altro], { encoding: 'utf8' }); return { rc: r.status, testo: r.stdout + r.stderr }; };
+      const prova = indicizza('--prova');
+      expect(prova.rc, prova.testo).toBe(0);
+      const corpo = JSON.parse(prova.testo); // solo il corpo: nessuna riga RETE
+      expect(corpo).toMatchObject({ host: config.dominio, key: config.indexnow, keyLocation: `https://${config.dominio}/${config.indexnow}.txt` });
+      expect(corpo.urlList.length).toBe(18);
+      const vero = indicizza();
+      const rete = vero.testo.split('\n').filter((l) => l.startsWith('RETE'));
+      if (attivo) {
+        expect(vero.rc, vero.testo).toBe(0);
+        expect(rete.filter((l) => l.includes('POST'))).toEqual(['RETE POST https://api.indexnow.org/indexnow']);
+      } else { expect(vero.rc).toBe(1); expect(rete).toEqual([]); expect(vero.testo).toContain('dominioAttivo'); }
+    }
+  } finally { rmSync(cartella, { recursive: true, force: true }); }
 });
 
 test('estensioni: l\'elenco del sito coincide con la prova sistematica', async ({ page }) => {

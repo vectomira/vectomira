@@ -1,8 +1,8 @@
-<!--{"titolo":"Pricing: {{nome}}","descrizione":"The {{nome}} editor and its extensions are free. The AI assistant is a paid extra{{#assistente=in-arrivo}}; its price has not been announced yet{{/}}."}-->
+<!--{"titolo":"Pricing: {{nome}}","descrizione":"The {{nome}} editor and its extensions are free. {{#assistente=in-arrivo}}The AI assistant isn’t available yet; it will open as a free beta.{{/}}{{#assistente=disponibile}}The AI assistant is free during the beta, with a daily limit.{{/}}"}-->
 <h1>Pricing</h1>
-<p class="guida">The editor is free. You only pay if you want the assistant.</p>
+<p class="guida">{{#assistente=in-arrivo}}The editor is free. The assistant isn’t available yet; it will be free during its beta, with a daily limit.{{/}}{{#assistente=disponibile}}The editor is free. The assistant is free during the beta, with a daily limit; paid plans will come later.{{/}}</p>
 <div class="piani">{{{piani}}}</div>
-<h2>Why the assistant costs money</h2>
-<p>The editor runs on your computer, so another user costs us next to nothing. The assistant runs an AI model on a server, and every request has a cost.</p>
+<h2>Why the assistant has a limit</h2>
+<p>The editor runs on your computer, so another user costs us next to nothing. The assistant runs an AI model on a server, and every request has a cost. That’s why the beta has a daily limit, and why paid plans will come later. You can’t be charged now: the site has no payments.</p>
 <h2>Will the editor stay free?</h2>
 <p>Yes. It’s covered by the GNU GPL: anyone who has a copy may keep it, change it and pass it on. <a href="/licenses/">Source and licences</a></p>

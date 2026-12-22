@@ -1,0 +1,74 @@
+{
+ "/": {
+  "impronta": "4371a1f710310600",
+  "data": "2026-12-22"
+ },
+ "/extensions/": {
+  "impronta": "45a00a3f21f79776",
+  "data": "2026-12-22"
+ },
+ "/assistant/": {
+  "impronta": "4587f01f3025a856",
+  "data": "2026-12-22"
+ },
+ "/pricing/": {
+  "impronta": "1ebcd9a5c40712c1",
+  "data": "2026-12-22"
+ },
+ "/faq/": {
+  "impronta": "997f98a0e696ba45",
+  "data": "2026-12-22"
+ },
+ "/browsers/": {
+  "impronta": "4163982e61b0528c",
+  "data": "2026-12-22"
+ },
+ "/licenses/": {
+  "impronta": "1c62e00757fb5b86",
+  "data": "2026-12-22"
+ },
+ "/privacy/": {
+  "impronta": "6a5bff09f2e3580b",
+  "data": "2026-12-22"
+ },
+ "/app/": {
+  "impronta": "9c0ecb9da05157ea",
+  "data": "2026-12-22"
+ },
+ "/zh/": {
+  "impronta": "901243f40c15091c",
+  "data": "2026-12-22"
+ },
+ "/zh/extensions/": {
+  "impronta": "dbbb529fd2893c04",
+  "data": "2026-12-22"
+ },
+ "/zh/assistant/": {
+  "impronta": "cafd280a30c05ab8",
+  "data": "2026-12-22"
+ },
+ "/zh/pricing/": {
+  "impronta": "2c09b1975f7831a5",
+  "data": "2026-12-22"
+ },
+ "/zh/faq/": {
+  "impronta": "357b67c0ca089b7e",
+  "data": "2026-12-22"
+ },
+ "/zh/browsers/": {
+  "impronta": "9c97b74bfb045787",
+  "data": "2026-12-22"
+ },
+ "/zh/licenses/": {
+  "impronta": "f4c1968747db2749",
+  "data": "2026-12-22"
+ },
+ "/zh/privacy/": {
+  "impronta": "079eed2a3f96dc25",
+  "data": "2026-12-22"
+ },
+ "/zh/app/": {
+  "impronta": "7adf6beb1dc792eb",
+  "data": "2026-12-22"
+ }
+}

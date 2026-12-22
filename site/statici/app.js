@@ -3,7 +3,7 @@ import { scarica, scegliFormato } from './scarica.js';
 import * as lato from './lato.js';
 
 // file: { "nome.wasm": voce, "nome.data": voce, ... }; attesi: quelli scaricati all'avvio, contati nella barra
-const { testi: T, file, attesi, script, browsers, env, modulo, servizio, estensioni } = JSON.parse(document.getElementById('dati').textContent);
+const { testi: T, file, attesi, script, browsers, env, modulo, servizio, estensioni, privacy } = JSON.parse(document.getElementById('dati').textContent);
 const $ = (id) => document.getElementById(id);
 const pannello = $('gtk-loading');
 const tratto = pannello.querySelector('.fatto');
@@ -70,7 +70,7 @@ const caricaScript = (src) => new Promise((ok, ko) => {
 
 async function avvia() {
   // Per assistente/pagina/monta.mjs, che lato.js carica alla prima apertura del pannello
-  globalThis.assistenteConfig = { servizio, estensioni };
+  globalThis.assistenteConfig = { servizio, estensioni, privacy };
   // Il codice generato da Emscripten chiama fetch() sul wasm (e lo compila mentre arriva, instantiateStreaming)
   // e sui pacchetti .data. Gli si risponde con le parti ricomposte: la cartella finta non esiste sul server.
   const cartella = new URL('/app-files/virtual/', location).href;
